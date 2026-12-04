@@ -24,8 +24,9 @@ var rootCmd = &cobra.Command{}
 
 func Execute() {
 	command := commandName(os.Args[1:])
+	longRunning := longRunningCommands[command]
 
-	shutdown, err := telemetry.Setup(context.Background(), command)
+	shutdown, err := telemetry.Setup(context.Background(), command, longRunning)
 	if err != nil {
 		slog.Error("Setting up telemetry, continuing without it", "error", err)
 		shutdown = func(context.Context) error { return nil }
@@ -36,7 +37,7 @@ func Execute() {
 	// together. Long-running commands trace each request or message instead.
 	ctx := context.Background()
 	var span trace.Span
-	if !longRunningCommands[command] {
+	if !longRunning {
 		ctx, span = telemetry.Tracer().Start(ctx, command)
 		telemetry.SetRunSpan(span)
 	}
