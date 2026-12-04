@@ -9,12 +9,21 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// RedisCacheAdapter is a gin-cache store in Redis. gin-cache's store
+// interface has no context: use WithContext to get a store bound to the
+// request's, so its Redis calls belong to the request's trace.
 type RedisCacheAdapter struct {
 	client redis.UniversalClient
+	ctx    context.Context
 }
 
 func NewRedisCacheAdapter(client redis.UniversalClient) *RedisCacheAdapter {
-	return &RedisCacheAdapter{client: client}
+	return &RedisCacheAdapter{client: client, ctx: context.Background()}
+}
+
+// WithContext returns the adapter making its Redis calls with ctx.
+func (r *RedisCacheAdapter) WithContext(ctx context.Context) *RedisCacheAdapter {
+	return &RedisCacheAdapter{client: r.client, ctx: ctx}
 }
 
 // Set put key value pair to redis, and expire after expireDuration
@@ -26,18 +35,18 @@ func (r *RedisCacheAdapter) Set(key string, value any, expire time.Duration) err
 		return err
 	}
 
-	return r.client.Set(context.Background(), key, payload, expire).Err()
+	return r.client.Set(r.ctx, key, payload, expire).Err()
 }
 
 func (r *RedisCacheAdapter) Delete(key string) error {
 	key = r.buildKey(key)
-	return r.client.Del(context.Background(), key).Err()
+	return r.client.Del(r.ctx, key).Err()
 }
 
 // Get retrieves an item from redis, if key doesn't exist, return ErrCacheMiss
 func (r *RedisCacheAdapter) Get(key string, value any) error {
 	key = r.buildKey(key)
-	payload, err := r.client.Get(context.Background(), key).Bytes()
+	payload, err := r.client.Get(r.ctx, key).Bytes()
 
 	if errors.Is(err, redis.Nil) {
 		return persist.ErrCacheMiss

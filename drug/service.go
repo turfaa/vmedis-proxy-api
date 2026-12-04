@@ -56,9 +56,11 @@ func (s *Service) GetDrugs(ctx context.Context) ([]Drug, error) {
 		return nil, fmt.Errorf("get drugs from DB: %w", err)
 	}
 
+	// The goroutine outlives the call: keep its trace, not its cancellation.
+	cacheCtx := context.WithoutCancel(ctx)
 	go func() {
-		if err := s.cache.SetDrugs(context.Background(), drugs, time.Minute); err != nil {
-			telemetry.Printf(ctx, "Error setting drugs to cache: %s", err)
+		if err := s.cache.SetDrugs(cacheCtx, drugs, time.Minute); err != nil {
+			telemetry.Printf(cacheCtx, "Error setting drugs to cache: %s", err)
 		}
 	}()
 

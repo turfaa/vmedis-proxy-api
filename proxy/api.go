@@ -5,7 +5,6 @@ import (
 	"time"
 
 	cache "github.com/chenyahui/gin-cache"
-	"github.com/chenyahui/gin-cache/persist"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -69,8 +68,7 @@ func (s *ApiServer) GinEngine() *gin.Engine {
 
 // SetupRoute sets up the routes of the proxy api server.
 func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
-	store := persist.CacheStore(gin2.NewRedisCacheAdapter(s.redisClient))
-	// store = CompressedCache{Store: store} // try to not use compressed cache for now
+	store := gin2.NewRedisCacheAdapter(s.redisClient)
 
 	router.GET("/docs", gin.WrapF(docs.RedocHandler))
 	router.GET("/docs/openapi.yaml", gin.WrapF(docs.SpecHandler))
@@ -91,13 +89,13 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 
 			sales.GET(
 				"/statistics/sensors",
-				cache.CacheByRequestURI(store, time.Minute),
+				cacheByRequestURI(store, time.Minute),
 				s.saleHandler.GetSalesStatisticsSensors,
 			)
 
 			sales.GET(
 				"/statistics",
-				cache.CacheByRequestURI(store, time.Minute),
+				cacheByRequestURI(store, time.Minute),
 				s.saleHandler.GetSalesStatistics,
 			)
 
@@ -158,7 +156,7 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 		{
 			drugs.GET(
 				"",
-				cache.CacheByRequestURI(store, time.Minute),
+				cacheByRequestURI(store, time.Minute),
 				s.drugHandler.GetDrugs,
 			)
 
@@ -257,7 +255,8 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				"",
 				cache.Cache(store, time.Minute, cache.WithCacheStrategyByRequest(func(c *gin.Context) (bool, cache.Strategy) {
 					return true, cache.Strategy{
-						CacheKey: c.Request.RequestURI + "$$" + string(auth.FromGinContext(c).Role),
+						CacheKey:   c.Request.RequestURI + "$$" + string(auth.FromGinContext(c).Role),
+						CacheStore: store.WithContext(c.Request.Context()),
 					}
 				})),
 				s.drugHandler.GetDrugsV2,
@@ -269,7 +268,7 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 			sales.GET(
 				"/drugs/:drug_code/last",
 				auth.AllowedRoles(auth.RoleAdmin, auth.RoleStaff),
-				cache.CacheByRequestURI(store, time.Minute),
+				cacheByRequestURI(store, time.Minute),
 				s.saleHandler.GetLastDrugSales,
 			)
 		}
@@ -279,14 +278,14 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 			procurements.GET(
 				"/drugs/:drug_code/last",
 				auth.AllowedRoles(auth.RoleAdmin, auth.RoleStaff),
-				cache.CacheByRequestURI(store, time.Minute),
+				cacheByRequestURI(store, time.Minute),
 				s.procurementHandler.GetLastDrugProcurements,
 			)
 
 			procurements.GET(
 				"/suppliers/recap",
 				auth.AllowedRoles(auth.RoleAdmin, auth.RoleStaff),
-				cache.CacheByRequestURI(store, time.Minute),
+				cacheByRequestURI(store, time.Minute),
 				s.procurementHandler.GetSupplierProcurementRecaps,
 			)
 		}
@@ -454,4 +453,16 @@ func NewApiServer(
 		purchaseOrderHandler: purchaseOrderHandler,
 		journalHandler:       journalHandler,
 	}
+}
+
+// cacheByRequestURI caches responses by request URI, like
+// cache.CacheByRequestURI, with each request's Redis calls made with its
+// context, so they are part of its trace.
+func cacheByRequestURI(store *gin2.RedisCacheAdapter, expire time.Duration) gin.HandlerFunc {
+	return cache.Cache(store, expire, cache.WithCacheStrategyByRequest(func(c *gin.Context) (bool, cache.Strategy) {
+		return true, cache.Strategy{
+			CacheKey:   c.Request.RequestURI,
+			CacheStore: store.WithContext(c.Request.Context()),
+		}
+	}))
 }

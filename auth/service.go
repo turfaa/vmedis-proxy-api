@@ -31,9 +31,11 @@ func (s *Service) GetUserByEmail(ctx context.Context, email string) (User, error
 		Role:  Role(userDB.Role),
 	}
 
+	// The goroutine outlives the call: keep its trace, not its cancellation.
+	cacheCtx := context.WithoutCancel(ctx)
 	go func() {
-		if err := s.cache.SetUser(context.Background(), user, time.Minute); err != nil {
-			telemetry.Printf(ctx, "failed to set user to cache: %s", err)
+		if err := s.cache.SetUser(cacheCtx, user, time.Minute); err != nil {
+			telemetry.Printf(cacheCtx, "failed to set user to cache: %s", err)
 		}
 	}()
 
@@ -56,9 +58,11 @@ func (s *Service) GetOrCreateUser(ctx context.Context, email string) (User, erro
 		Role:  Role(userDB.Role),
 	}
 
+	// The goroutine outlives the call: keep its trace, not its cancellation.
+	cacheCtx := context.WithoutCancel(ctx)
 	go func() {
-		if err := s.cache.SetUser(context.Background(), user, time.Minute); err != nil {
-			telemetry.Printf(ctx, "failed to set user to cache: %s", err)
+		if err := s.cache.SetUser(cacheCtx, user, time.Minute); err != nil {
+			telemetry.Printf(cacheCtx, "failed to set user to cache: %s", err)
 		}
 	}()
 

@@ -22,6 +22,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/journal"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/email2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/procurement"
 	"github.com/turfaa/vmedis-proxy-api/purchaseorder"
 	"github.com/turfaa/vmedis-proxy-api/rejecteddrug"
@@ -164,7 +165,12 @@ func getRedisClient() redis.UniversalClient {
 
 	newClient := redis.NewUniversalClient(options)
 
-	if err := redisotel.InstrumentTracing(newClient, redisotel.WithDBStatement(false)); err != nil {
+	// Commands outside a request or job, and connection dials (go-redis dials
+	// in the background), are not traced: each would be a trace of its own.
+	if err := redisotel.InstrumentTracing(newClient,
+		redisotel.WithDBStatement(false),
+		redisotel.WithTracerProvider(telemetry.ChildOnly(nil)),
+	); err != nil {
 		log.Fatalf("Error instrumenting Redis tracing: %s", err)
 	}
 	if err := redisotel.InstrumentMetrics(newClient); err != nil {
