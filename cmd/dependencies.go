@@ -173,6 +173,9 @@ func getRedisClient() redis.UniversalClient {
 	); err != nil {
 		log.Fatalf("Error instrumenting Redis tracing: %s", err)
 	}
+	// Each command's name and key, never its values (see RedisStatementHook):
+	// WithDBStatement(true) would record cached responses in full.
+	newClient.AddHook(telemetry.RedisStatementHook{})
 	if err := redisotel.InstrumentMetrics(newClient); err != nil {
 		log.Fatalf("Error instrumenting Redis metrics: %s", err)
 	}
