@@ -3,13 +3,13 @@ package token
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/database/models"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 type Refresher struct {
@@ -25,7 +25,7 @@ func (m *Refresher) RefreshTokens(ctx context.Context) error {
 			return fmt.Errorf("get non expired tokens from DB: %w", err)
 		}
 
-		log.Printf("Refreshing %d tokens", len(nonExpiredTokens))
+		telemetry.Printf(ctx, "Refreshing %d tokens", len(nonExpiredTokens))
 
 		refreshResult, err := m.refresher.RefreshTokens(ctx, nonExpiredTokens)
 		if err != nil {
@@ -49,7 +49,7 @@ func (m *Refresher) RefreshTokens(ctx context.Context) error {
 			return refreshResult[token.Token].State == models.TokenStateActive
 		})
 
-		log.Printf("Finished refreshing, got %d active tokens", len(activeTokens))
+		telemetry.Printf(ctx, "Finished refreshing, got %d active tokens", len(activeTokens))
 
 		return nil
 	})

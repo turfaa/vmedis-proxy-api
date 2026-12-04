@@ -3,10 +3,10 @@ package auth
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"gorm.io/gorm"
 )
 
@@ -33,7 +33,7 @@ func (s *Service) GetUserByEmail(ctx context.Context, email string) (User, error
 
 	go func() {
 		if err := s.cache.SetUser(context.Background(), user, time.Minute); err != nil {
-			log.Printf("failed to set user to cache: %s", err)
+			telemetry.Printf(ctx, "failed to set user to cache: %s", err)
 		}
 	}()
 
@@ -58,7 +58,7 @@ func (s *Service) GetOrCreateUser(ctx context.Context, email string) (User, erro
 
 	go func() {
 		if err := s.cache.SetUser(context.Background(), user, time.Minute); err != nil {
-			log.Printf("failed to set user to cache: %s", err)
+			telemetry.Printf(ctx, "failed to set user to cache: %s", err)
 		}
 	}()
 

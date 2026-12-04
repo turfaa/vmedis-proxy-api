@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
 
@@ -23,7 +24,7 @@ func SendIQVIALastMonthReport(
 
 	fromTime, toTime := time2.BeginningOfLastMonth(), time2.EndOfLastMonth()
 
-	log.Printf("Sending last month report from %s to %s", fromTime.Format("2006-01-02"), toTime.Format("2006-01-02"))
+	telemetry.Printf(ctx, "Sending last month report from %s to %s", fromTime.Format("2006-01-02"), toTime.Format("2006-01-02"))
 	if err := service.SendAggregatedProcurementsAndSalesXLSX(
 		ctx,
 		fromTime,
@@ -43,7 +44,7 @@ Terima kasih.
 		log.Fatalf("SendAggregatedProcurementsAndSalesXLSX: %s", err)
 	}
 
-	log.Println("Last month report sent")
+	telemetry.Println(ctx, "Last month report sent")
 }
 
 // GenerateIQVIAReport writes the report usually sent to IQVIA, covering the
@@ -60,7 +61,7 @@ func GenerateIQVIAReport(
 	fromTime := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.Local)
 	toTime := fromTime.AddDate(0, 1, 0).Add(-time.Nanosecond)
 
-	log.Printf("Generating IQVIA report from %s to %s", fromTime.Format(time.DateOnly), toTime.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Generating IQVIA report from %s to %s", fromTime.Format(time.DateOnly), toTime.Format(time.DateOnly))
 	report, err := service.GenerateAggregatedProcurementsAndSalesXLSX(ctx, fromTime, toTime)
 	if err != nil {
 		log.Fatalf("GenerateAggregatedProcurementsAndSalesXLSX: %s", err)
@@ -70,5 +71,5 @@ func GenerateIQVIAReport(
 		log.Fatalf("write report to %s: %s", outputPath, err)
 	}
 
-	log.Printf("IQVIA report written to %s", outputPath)
+	telemetry.Printf(ctx, "IQVIA report written to %s", outputPath)
 }

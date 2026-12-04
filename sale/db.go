@@ -3,7 +3,6 @@ package sale
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
 	"gorm.io/gorm"
@@ -12,6 +11,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/database"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -207,7 +207,7 @@ func (d *Database) UpsertVmedisSales(ctx context.Context, vmedisSales []vmedisv2
 					return fmt.Errorf("create sale units: %w", err)
 				}
 			} else {
-				log.Printf("sale %s has no sale unit", sale.InvoiceNumber)
+				telemetry.Printf(ctx, "sale %s has no sale unit", sale.InvoiceNumber)
 			}
 		}
 

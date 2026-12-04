@@ -3,7 +3,6 @@ package sale
 import (
 	"context"
 	"fmt"
-	"log"
 	"slices"
 	"sort"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/kafkapb"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
@@ -164,7 +164,7 @@ func (s *Service) GetSalesStatisticsBetweenTime(ctx context.Context, from time.T
 
 // DumpSalesBetweenDatesFromVmedisToDB dumps the sales between the given dates from Vmedis to the DB.
 func (s *Service) DumpSalesBetweenDatesFromVmedisToDB(ctx context.Context, startDate time.Time, endDate time.Time) error {
-	log.Printf("Dumping sales between %s and %s from Vmedis to DB", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Dumping sales between %s and %s from Vmedis to DB", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 
 	vmedisSales, err := s.vmedis.GetAllSalesBetweenDates(ctx, startDate, endDate)
 	if err != nil {
@@ -175,14 +175,14 @@ func (s *Service) DumpSalesBetweenDatesFromVmedisToDB(ctx context.Context, start
 }
 
 func (s *Service) dumpSalesToDB(ctx context.Context, vmedisSales []vmedisv2.Sale) error {
-	log.Printf("Got %d sales from Vmedis, dumping to DB", len(vmedisSales))
+	telemetry.Printf(ctx, "Got %d sales from Vmedis, dumping to DB", len(vmedisSales))
 
 	vmedisSales = s.makeSalesInvoiceNumbersUnique(vmedisSales)
 
 	batchNum := 1
 	totalBatches := (len(vmedisSales)-1)/1000 + 1
 	for batch := range slices.Chunk(vmedisSales, 1000) {
-		log.Printf("[%d/%d] Upserting %d sales to DB", batchNum, totalBatches, len(batch))
+		telemetry.Printf(ctx, "[%d/%d] Upserting %d sales to DB", batchNum, totalBatches, len(batch))
 
 		if err := s.db.UpsertVmedisSales(ctx, batch); err != nil {
 			return fmt.Errorf("upsert sales to DB: %w", err)
@@ -191,7 +191,7 @@ func (s *Service) dumpSalesToDB(ctx context.Context, vmedisSales []vmedisv2.Sale
 		batchNum++
 	}
 
-	log.Printf("Dumped sales from Vmedis to DB, producing updated drug messages")
+	telemetry.Printf(ctx, "Dumped sales from Vmedis to DB, producing updated drug messages")
 
 	messages := make([]*kafkapb.UpdatedDrugByVmedisCode, 0, len(vmedisSales))
 	for _, sale := range vmedisSales {
@@ -207,7 +207,7 @@ func (s *Service) dumpSalesToDB(ctx context.Context, vmedisSales []vmedisv2.Sale
 		return fmt.Errorf("produce updated drug messages: %w", err)
 	}
 
-	log.Printf("Produced updated drug messages, finished dumping sales from Vmedis to DB")
+	telemetry.Printf(ctx, "Produced updated drug messages, finished dumping sales from Vmedis to DB")
 
 	return nil
 }
@@ -244,7 +244,7 @@ func (s *Service) makeSalesInvoiceNumbersUnique(sales []vmedisv2.Sale) []vmedisv
 // deleted in Vmedis after being dumped, and the dump only upserts, so this is
 // the way deletions propagate to the DB.
 func (s *Service) ReconcileSalesBetweenDatesWithVmedis(ctx context.Context, startDate time.Time, endDate time.Time) error {
-	log.Printf("Reconciling sales between %s and %s with Vmedis", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Reconciling sales between %s and %s with Vmedis", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 
 	for date := startDate; !date.After(endDate); date = date.AddDate(0, 0, 1) {
 		if err := s.reconcileSalesAtDateWithVmedis(ctx, date); err != nil {
@@ -252,12 +252,12 @@ func (s *Service) ReconcileSalesBetweenDatesWithVmedis(ctx context.Context, star
 		}
 	}
 
-	log.Printf("Finished reconciling sales between %s and %s with Vmedis", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Finished reconciling sales between %s and %s with Vmedis", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 	return nil
 }
 
 func (s *Service) reconcileSalesAtDateWithVmedis(ctx context.Context, date time.Time) error {
-	log.Printf("Reconciling sales at %s with Vmedis", date.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Reconciling sales at %s with Vmedis", date.Format(time.DateOnly))
 
 	vmedisSales, err := s.vmedis.GetAllSalesBetweenDates(ctx, date, date)
 	if err != nil {
@@ -269,7 +269,7 @@ func (s *Service) reconcileSalesAtDateWithVmedis(ctx context.Context, date time.
 		return err
 	}
 
-	log.Printf("Reconciled sales at %s with Vmedis: %d sales in Vmedis, %d sales soft-deleted", date.Format(time.DateOnly), len(vmedisSales), deleted)
+	telemetry.Printf(ctx, "Reconciled sales at %s with Vmedis: %d sales in Vmedis, %d sales soft-deleted", date.Format(time.DateOnly), len(vmedisSales), deleted)
 	return nil
 }
 
@@ -299,7 +299,7 @@ func (s *Service) softDeleteSalesMissingFromVmedis(ctx context.Context, date tim
 			continue
 		}
 
-		log.Printf("Sale %s no longer exists in Vmedis, soft-deleting it", invoiceNumber)
+		telemetry.Printf(ctx, "Sale %s no longer exists in Vmedis, soft-deleting it", invoiceNumber)
 		if err := s.db.DeleteSaleByInvoiceNumber(ctx, invoiceNumber); err != nil {
 			return deleted, fmt.Errorf("soft-delete sale %s: %w", invoiceNumber, err)
 		}
@@ -311,7 +311,7 @@ func (s *Service) softDeleteSalesMissingFromVmedis(ctx context.Context, date tim
 }
 
 func (s *Service) DumpTodaySalesStatisticsFromVmedisToDB(ctx context.Context) error {
-	log.Println("Dumping today's sales statistics from Vmedis to DB")
+	telemetry.Println(ctx, "Dumping today's sales statistics from Vmedis to DB")
 
 	stats, err := s.getTodaySalesStatisticsFromVmedis(ctx)
 	if err != nil {
@@ -322,7 +322,7 @@ func (s *Service) DumpTodaySalesStatisticsFromVmedisToDB(ctx context.Context) er
 		return fmt.Errorf("insert sales statistics to DB: %w", err)
 	}
 
-	log.Printf("Dumped today's sales statistics from Vmedis to DB (total sales: %.2f, number of sales: %d)", stats.TotalSales, stats.NumberOfSales)
+	telemetry.Printf(ctx, "Dumped today's sales statistics from Vmedis to DB (total sales: %.2f, number of sales: %d)", stats.TotalSales, stats.NumberOfSales)
 	return nil
 }
 

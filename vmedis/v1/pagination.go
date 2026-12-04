@@ -3,9 +3,9 @@ package vmedisv1
 import (
 	"context"
 	"fmt"
-	"log"
 	"sync"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -21,7 +21,7 @@ type pageFetcher[T any] func(ctx context.Context, page int) (items []T, otherPag
 // It fails on the first page that cannot be fetched; item order across pages
 // is not guaranteed. name is only used in log messages.
 func getAllPages[T any](ctx context.Context, name string, concurrency int, fetchPage pageFetcher[T]) ([]T, error) {
-	log.Printf("Getting number of pages of %s", name)
+	telemetry.Printf(ctx, "Getting number of pages of %s", name)
 
 	_, otherPages, err := fetchPage(ctx, lastPageProbe)
 	if err != nil {
@@ -35,7 +35,7 @@ func getAllPages[T any](ctx context.Context, name string, concurrency int, fetch
 		}
 	}
 
-	log.Printf("Number of %s pages: %d", name, lastPage)
+	telemetry.Printf(ctx, "Number of %s pages: %d", name, lastPage)
 
 	if concurrency < 1 {
 		concurrency = 1
@@ -66,14 +66,14 @@ func getAllPages[T any](ctx context.Context, name string, concurrency int, fetch
 	for i := 0; i < concurrency; i++ {
 		eg.Go(func() error {
 			for page := range pages {
-				log.Printf("Getting %s page %d/%d", name, page, lastPage)
+				telemetry.Printf(ctx, "Getting %s page %d/%d", name, page, lastPage)
 
 				pageItems, _, err := fetchPage(ctx, page)
 				if err != nil {
 					return fmt.Errorf("get %s page %d/%d: %w", name, page, lastPage, err)
 				}
 
-				log.Printf("Got %d %s from page %d/%d", len(pageItems), name, page, lastPage)
+				telemetry.Printf(ctx, "Got %d %s from page %d/%d", len(pageItems), name, page, lastPage)
 
 				lock.Lock()
 				items = append(items, pageItems...)

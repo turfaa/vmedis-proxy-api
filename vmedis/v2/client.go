@@ -4,7 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // Client calls the vmedis report API, the one behind the "-v2" report pages
@@ -63,7 +64,7 @@ func (c *Client) callReportWithOptions(ctx context.Context, targetUrl string, pa
 	}
 
 	payloadJson, _ := json.Marshal(payload)
-	log.Printf("POST %s %s", targetUrl, payloadJson)
+	telemetry.Printf(ctx, "POST %s %s", targetUrl, payloadJson)
 
 	params := make(map[string]any, len(payload)+3)
 	for k, v := range payload {

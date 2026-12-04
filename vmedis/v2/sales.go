@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -61,23 +62,23 @@ const (
 func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate time.Time) ([]Sale, error) {
 	dates := fmt.Sprintf("%s - %s", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 
-	log.Printf("Getting salesmen")
+	telemetry.Printf(ctx, "Getting salesmen")
 	salesmen, err := c.getSalesmen(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get salesmen: %w", err)
 	}
-	log.Printf("Got %d salesmen", len(salesmen))
+	telemetry.Printf(ctx, "Got %d salesmen", len(salesmen))
 
 	var rows []saleRow
 	for page, offset := 1, 0; ; page, offset = page+1, offset+salesPageSize {
-		log.Printf("Getting sales %s page %d (%d per page)", dates, page, salesPageSize)
+		telemetry.Printf(ctx, "Getting sales %s page %d (%d per page)", dates, page, salesPageSize)
 
 		pageRows, err := c.getSalesPage(ctx, startDate, endDate, offset)
 		if err != nil {
 			return nil, fmt.Errorf("get sales %s page %d: %w", dates, page, err)
 		}
 
-		log.Printf("Got %d sales from %s page %d", len(pageRows), dates, page)
+		telemetry.Printf(ctx, "Got %d sales from %s page %d", len(pageRows), dates, page)
 
 		rows = append(rows, pageRows...)
 		if len(pageRows) < salesPageSize {
@@ -85,7 +86,7 @@ func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate
 		}
 	}
 
-	log.Printf("Got %d sales %s, getting their units", len(rows), dates)
+	telemetry.Printf(ctx, "Got %d sales %s, getting their units", len(rows), dates)
 
 	sales := make([]Sale, len(rows))
 	g, gctx := errgroup.WithContext(ctx)
@@ -97,14 +98,14 @@ func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate
 				return fmt.Errorf("convert sale %s: %w", row.InvoiceNumber, err)
 			}
 
-			log.Printf("Getting units of sale %d/%d (%s)", i+1, len(rows), row.InvoiceNumber)
+			telemetry.Printf(ctx, "Getting units of sale %d/%d (%s)", i+1, len(rows), row.InvoiceNumber)
 
 			sale.SaleUnits, err = c.getSaleUnits(gctx, int(row.ID))
 			if err != nil {
 				return fmt.Errorf("get units of sale %s: %w", row.InvoiceNumber, err)
 			}
 
-			log.Printf("Got %d units of sale %d/%d (%s)", len(sale.SaleUnits), i+1, len(rows), row.InvoiceNumber)
+			telemetry.Printf(ctx, "Got %d units of sale %d/%d (%s)", len(sale.SaleUnits), i+1, len(rows), row.InvoiceNumber)
 
 			sales[i] = sale
 			return nil
@@ -114,7 +115,7 @@ func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate
 		return nil, err
 	}
 
-	log.Printf("Got %d sales %s with their units", len(sales), dates)
+	telemetry.Printf(ctx, "Got %d sales %s with their units", len(sales), dates)
 
 	return sales, nil
 }

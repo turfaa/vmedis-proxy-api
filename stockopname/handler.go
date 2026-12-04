@@ -3,10 +3,10 @@ package stockopname
 import (
 	"context"
 	"fmt"
-	"log"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
 
@@ -75,9 +75,11 @@ func (h *ApiHandler) GetStockOpnameSummaries(c *gin.Context) {
 }
 
 func (h *ApiHandler) DumpTodayStockOpnames(c *gin.Context) {
+	// The dump outlives the request: keep its trace, not its cancellation.
+	ctx := context.WithoutCancel(c.Request.Context())
 	go func() {
-		if err := h.service.DumpTodayStockOpnamesFromVmedisToDB(context.Background()); err != nil {
-			log.Printf("Failed to dump stock opnames from Vmedis to DB: %s", err)
+		if err := h.service.DumpTodayStockOpnamesFromVmedisToDB(ctx); err != nil {
+			telemetry.Printf(ctx, "Failed to dump stock opnames from Vmedis to DB: %s", err)
 		}
 	}()
 

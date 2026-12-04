@@ -3,13 +3,13 @@ package shift
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"gorm.io/gorm"
 )
 
@@ -62,13 +62,13 @@ func (s *Service) DumpShiftsFromVmedisToDB(ctx context.Context, from time.Time, 
 	}
 
 	if !acquired {
-		log.Println("Shifts are already being dumped by another process, skipping")
+		telemetry.Println(ctx, "Shifts are already being dumped by another process, skipping")
 		return nil
 	}
 
 	defer func() {
 		if err := s.redisDB.ReleaseDumpLock(context.WithoutCancel(ctx), token); err != nil {
-			log.Printf("Failed to release shift dump lock: %s", err)
+			telemetry.Printf(ctx, "Failed to release shift dump lock: %s", err)
 		}
 	}()
 
@@ -77,11 +77,11 @@ func (s *Service) DumpShiftsFromVmedisToDB(ctx context.Context, from time.Time, 
 		return fmt.Errorf("get all shifts from vmedis between %s and %s: %w", from, to, err)
 	}
 
-	log.Printf("Dumping %d shifts from vmedis to db", len(vmedisShifts))
+	telemetry.Printf(ctx, "Dumping %d shifts from vmedis to db", len(vmedisShifts))
 	if err := s.db.UpsertVmedisShifts(ctx, vmedisShifts); err != nil {
 		return fmt.Errorf("upsert vmedis shifts to db: %w", err)
 	}
-	log.Printf("Dumped %d shifts from vmedis to db", len(vmedisShifts))
+	telemetry.Printf(ctx, "Dumped %d shifts from vmedis to db", len(vmedisShifts))
 
 	return nil
 }

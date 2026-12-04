@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"gorm.io/datatypes"
 
 	"github.com/turfaa/vmedis-proxy-api/database/models"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -177,7 +177,7 @@ func (s *Service) Create(ctx context.Context, key string, req CreateRequest, ema
 		}
 
 		if found {
-			log.Printf("Journal entry request %q was saved in vmedis as %s (%d) without an answer", key, existing.VoucherNo, existing.ID)
+			telemetry.Printf(ctx, "Journal entry request %q was saved in vmedis as %s (%d) without an answer", key, existing.VoucherNo, existing.ID)
 			s.succeed(ctx, &row, existing.ID, existing.VoucherNo)
 			return responseOf(row, true), nil
 		}
@@ -332,7 +332,7 @@ func (s *Service) findOn(ctx context.Context, day time.Time) ([]vmedisv2.Journal
 func (s *Service) resolveAccounts(ctx context.Context, codes ...string) (debitID, creditID int, err error) {
 	accounts, err := s.redis.GetAccounts(ctx)
 	if err != nil {
-		log.Printf("Getting cached journal accounts: %s", err)
+		telemetry.Printf(ctx, "Getting cached journal accounts: %s", err)
 	}
 
 	ids, missing := accountIDs(accounts, codes)
@@ -346,7 +346,7 @@ func (s *Service) resolveAccounts(ctx context.Context, codes ...string) (debitID
 		}
 
 		if err := s.redis.SetAccounts(ctx, accounts); err != nil {
-			log.Printf("Caching journal accounts: %s", err)
+			telemetry.Printf(ctx, "Caching journal accounts: %s", err)
 		}
 
 		ids, missing = accountIDs(accounts, codes)

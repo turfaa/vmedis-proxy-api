@@ -14,6 +14,7 @@ import (
 
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/kafkapb"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -56,18 +57,18 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 	startDate time.Time,
 	endDate time.Time,
 ) error {
-	log.Printf("Dumping procurements from %s to %s from vmedis to DB", startDate, endDate)
+	telemetry.Printf(ctx, "Dumping procurements from %s to %s from vmedis to DB", startDate, endDate)
 
 	procurements, err := s.vmedisV2.GetAllProcurementsBetweenDates(ctx, startDate, endDate)
 	if err != nil {
 		return fmt.Errorf("get all procurements between %s and %s from vmedis: %w", startDate, endDate, err)
 	}
 
-	log.Printf("Got %d procurements from vmedis", len(procurements))
+	telemetry.Printf(ctx, "Got %d procurements from vmedis", len(procurements))
 
 	procurements = deduplicateProcurementsPickGreatestTotal(procurements)
 
-	log.Printf("Got %d procurements after deduplication", len(procurements))
+	telemetry.Printf(ctx, "Got %d procurements after deduplication", len(procurements))
 
 	chunkNum := 1
 	for chunk := range slices.Chunk(procurements, upsertToDBBatchSize) {
@@ -75,11 +76,11 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 			return fmt.Errorf("upsert vmedis procurements batch %d: %w", chunkNum, err)
 		}
 
-		log.Printf("Upserted %d procurements from vmedis to DB batch %d", len(chunk), chunkNum)
+		telemetry.Printf(ctx, "Upserted %d procurements from vmedis to DB batch %d", len(chunk), chunkNum)
 		chunkNum++
 	}
 
-	log.Printf("Dumped %d procurements from vmedis to DB", len(procurements))
+	telemetry.Printf(ctx, "Dumped %d procurements from vmedis to DB", len(procurements))
 
 	var updatedDrugs []*kafkapb.UpdatedDrugByVmedisCode
 	for _, p := range procurements {
@@ -95,7 +96,7 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 		return fmt.Errorf("produce updated drug by vmedis code: %w", err)
 	}
 
-	log.Printf("Produced %d updated drugs by vmedis code", len(updatedDrugs))
+	telemetry.Printf(ctx, "Produced %d updated drugs by vmedis code", len(updatedDrugs))
 
 	return nil
 }
@@ -106,7 +107,7 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 // in Vmedis. Procurements can be deleted in Vmedis after being dumped, and the
 // dump only upserts, so this is the way deletions propagate to the DB.
 func (s *Service) ReconcileProcurementsBetweenDatesWithVmedis(ctx context.Context, startDate time.Time, endDate time.Time) error {
-	log.Printf("Reconciling procurements between %s and %s with Vmedis", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Reconciling procurements between %s and %s with Vmedis", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 
 	for date := startDate; !date.After(endDate); date = date.AddDate(0, 0, 1) {
 		if err := s.reconcileProcurementsAtDateWithVmedis(ctx, date); err != nil {
@@ -114,12 +115,12 @@ func (s *Service) ReconcileProcurementsBetweenDatesWithVmedis(ctx context.Contex
 		}
 	}
 
-	log.Printf("Finished reconciling procurements between %s and %s with Vmedis", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Finished reconciling procurements between %s and %s with Vmedis", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 	return nil
 }
 
 func (s *Service) reconcileProcurementsAtDateWithVmedis(ctx context.Context, date time.Time) error {
-	log.Printf("Reconciling procurements at %s with Vmedis", date.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Reconciling procurements at %s with Vmedis", date.Format(time.DateOnly))
 
 	vmedisProcurements, err := s.vmedisV2.GetAllProcurementsBetweenDates(ctx, date, date)
 	if err != nil {
@@ -131,7 +132,7 @@ func (s *Service) reconcileProcurementsAtDateWithVmedis(ctx context.Context, dat
 		return err
 	}
 
-	log.Printf("Reconciled procurements at %s with Vmedis: %d procurements in Vmedis, %d procurements soft-deleted", date.Format(time.DateOnly), len(vmedisProcurements), deleted)
+	telemetry.Printf(ctx, "Reconciled procurements at %s with Vmedis: %d procurements in Vmedis, %d procurements soft-deleted", date.Format(time.DateOnly), len(vmedisProcurements), deleted)
 	return nil
 }
 
@@ -158,7 +159,7 @@ func (s *Service) softDeleteProcurementsMissingFromVmedis(ctx context.Context, d
 			continue
 		}
 
-		log.Printf("Procurement %s no longer exists in Vmedis, soft-deleting it", invoiceNumber)
+		telemetry.Printf(ctx, "Procurement %s no longer exists in Vmedis, soft-deleting it", invoiceNumber)
 		if err := s.db.DeleteProcurementByInvoiceNumber(ctx, invoiceNumber); err != nil {
 			return deleted, fmt.Errorf("soft-delete procurement %s: %w", invoiceNumber, err)
 		}
@@ -208,30 +209,30 @@ func (s *Service) DumpRecommendationsFromVmedisToRedis(ctx context.Context) erro
 	}
 
 	if !acquired {
-		log.Println("Procurement recommendations are already being generated by another process, skipping")
+		telemetry.Println(ctx, "Procurement recommendations are already being generated by another process, skipping")
 		return nil
 	}
 
 	defer func() {
 		if err := s.redisDB.ReleaseRecommendationsLock(context.WithoutCancel(ctx), token); err != nil {
-			log.Printf("Failed to release procurement recommendations lock: %s", err)
+			telemetry.Printf(ctx, "Failed to release procurement recommendations lock: %s", err)
 		}
 	}()
 
-	log.Println("Generating procurement recommendations and writing them to cache")
+	telemetry.Println(ctx, "Generating procurement recommendations and writing them to cache")
 
 	recommendations, err := s.GenerateRecommendations(ctx)
 	if err != nil {
 		return fmt.Errorf("generate procurement recommendations: %w", err)
 	}
 
-	log.Printf("Writing %d procurement recommendations to Redis", len(recommendations.Recommendations))
+	telemetry.Printf(ctx, "Writing %d procurement recommendations to Redis", len(recommendations.Recommendations))
 
 	if err := s.redisDB.SetRecommendations(ctx, recommendations); err != nil {
 		return fmt.Errorf("write procurement recommendations to Redis: %w", err)
 	}
 
-	log.Printf("Wrote %d procurement recommendations to Redis", len(recommendations.Recommendations))
+	telemetry.Printf(ctx, "Wrote %d procurement recommendations to Redis", len(recommendations.Recommendations))
 	return nil
 }
 
@@ -250,15 +251,15 @@ func (s *Service) GetRecommendationStatus(ctx context.Context) (RecommendationSt
 }
 
 func (s *Service) GenerateRecommendations(ctx context.Context) (RecommendationsResponse, error) {
-	log.Printf("Getting all out-of-stock-drugs for writing procurement recommendations")
+	telemetry.Printf(ctx, "Getting all out-of-stock-drugs for writing procurement recommendations")
 	oosDrugs, err := s.vmedisV2.GetAllOutOfStockDrugs(ctx)
 	if err != nil {
 		return RecommendationsResponse{}, fmt.Errorf("get all out of stock drugs for writing procurement recommendations: %w", err)
 	}
 
-	log.Printf("Got %d out-of-stock drugs for writing procurement recommendations", len(oosDrugs))
+	telemetry.Printf(ctx, "Got %d out-of-stock drugs for writing procurement recommendations", len(oosDrugs))
 
-	log.Printf("Getting drug units of out-of-stock drugs")
+	telemetry.Printf(ctx, "Getting drug units of out-of-stock drugs")
 	drugCodes := make([]string, len(oosDrugs))
 	for i, d := range oosDrugs {
 		drugCodes[i] = d.VmedisCode
@@ -273,7 +274,7 @@ func (s *Service) GenerateRecommendations(ctx context.Context) (RecommendationsR
 	for _, units := range drugUnitsByDrugCode {
 		unitCount += len(units)
 	}
-	log.Printf("Got %d drug units of out-of-stock drugs", unitCount)
+	telemetry.Printf(ctx, "Got %d drug units of out-of-stock drugs", unitCount)
 
 	recommendations := make([]Recommendation, len(oosDrugs))
 	for i, oosDrug := range oosDrugs {

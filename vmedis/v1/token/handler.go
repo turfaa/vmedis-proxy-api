@@ -3,13 +3,13 @@ package token
 import (
 	"context"
 	"fmt"
-	"log"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/turfaa/vmedis-proxy-api/cui"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
 
@@ -132,9 +132,11 @@ func (h *Handler) DeleteExpiredTokens(c *gin.Context) {
 }
 
 func (h *Handler) RefreshTokens(c *gin.Context) {
+	// The dump outlives the request: keep its trace, not its cancellation.
+	ctx := context.WithoutCancel(c.Request.Context())
 	go func() {
-		if err := h.service.RefreshTokens(context.Background()); err != nil {
-			log.Printf("Failed to refresh tokens: %s", err)
+		if err := h.service.RefreshTokens(ctx); err != nil {
+			telemetry.Printf(ctx, "Failed to refresh tokens: %s", err)
 		}
 	}()
 

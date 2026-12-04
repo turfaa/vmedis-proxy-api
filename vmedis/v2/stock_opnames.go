@@ -3,9 +3,10 @@ package vmedisv2
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"time"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // StockOpname is one drug batch counted in a stock opname (inventory count).
@@ -67,14 +68,14 @@ func (c *Client) GetAllStockOpnamesBetweenDates(ctx context.Context, startDate, 
 
 	var stockOpnames []StockOpname
 	for page, offset := 1, 0; ; page, offset = page+1, offset+stockOpnamesPageSize {
-		log.Printf("Getting stock opnames %s page %d (%d per page)", dates, page, stockOpnamesPageSize)
+		telemetry.Printf(ctx, "Getting stock opnames %s page %d (%d per page)", dates, page, stockOpnamesPageSize)
 
 		rows, err := c.getStockOpnamesPage(ctx, startDate, endDate, offset)
 		if err != nil {
 			return nil, fmt.Errorf("get stock opnames %s page %d: %w", dates, page, err)
 		}
 
-		log.Printf("Got %d stock opnames from %s page %d", len(rows), dates, page)
+		telemetry.Printf(ctx, "Got %d stock opnames from %s page %d", len(rows), dates, page)
 
 		for _, row := range rows {
 			stockOpname, err := row.toStockOpname()
@@ -89,7 +90,7 @@ func (c *Client) GetAllStockOpnamesBetweenDates(ctx context.Context, startDate, 
 		}
 	}
 
-	log.Printf("Got %d stock opnames %s", len(stockOpnames), dates)
+	telemetry.Printf(ctx, "Got %d stock opnames %s", len(stockOpnames), dates)
 
 	return stockOpnames, nil
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/database/models"
 	"github.com/turfaa/vmedis-proxy-api/kafkapb"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -44,7 +44,7 @@ type Service struct {
 func (s *Service) GetDrugs(ctx context.Context) ([]Drug, error) {
 	drugs, err := s.cache.GetDrugs(ctx)
 	if err != nil && !errors.Is(err, redis.Nil) {
-		log.Printf("Error getting drugs from cache: %s", err)
+		telemetry.Printf(ctx, "Error getting drugs from cache: %s", err)
 	}
 
 	if err == nil && len(drugs) > 0 {
@@ -58,7 +58,7 @@ func (s *Service) GetDrugs(ctx context.Context) ([]Drug, error) {
 
 	go func() {
 		if err := s.cache.SetDrugs(context.Background(), drugs, time.Minute); err != nil {
-			log.Printf("Error setting drugs to cache: %s", err)
+			telemetry.Printf(ctx, "Error setting drugs to cache: %s", err)
 		}
 	}()
 
@@ -181,7 +181,7 @@ var vmedisDetailColumns = []string{"golongan", "kandungan", "kemasan_bentuk_sedi
 
 // DumpDrugsFromVmedisToDB dumps the drugs from Vmedis to DB.
 func (s *Service) DumpDrugsFromVmedisToDB(ctx context.Context) error {
-	log.Println("Dumping drugs from Vmedis to DB")
+	telemetry.Println(ctx, "Dumping drugs from Vmedis to DB")
 
 	requestKey := fmt.Sprintf("dump_drugs_from_vmedis_to_db:%s", time.Now().Format("2006-01-02_15-04-05"))
 
@@ -190,22 +190,22 @@ func (s *Service) DumpDrugsFromVmedisToDB(ctx context.Context) error {
 		return fmt.Errorf("get all drugs from Vmedis: %w", err)
 	}
 
-	log.Printf("Got %d drugs from Vmedis", len(drugs))
+	telemetry.Printf(ctx, "Got %d drugs from Vmedis", len(drugs))
 
 	batches := slices2.GenerateBatches(drugs, insertBatchSize)
 
 	var errs []error
 	for i, batch := range batches {
 		batchNum := i + 1
-		log.Printf("Starting to dump drugs batch %d, number of drugs: %d", batchNum, len(batch))
+		telemetry.Printf(ctx, "Starting to dump drugs batch %d, number of drugs: %d", batchNum, len(batch))
 
-		log.Println("Upserting drugs to DB")
+		telemetry.Println(ctx, "Upserting drugs to DB")
 		if err := s.db.UpsertVmedisDrugs(ctx, batch, "vmedis_code", append([]string{"vmedis_id", "name", "manufacturer"}, vmedisDetailColumns...)); err != nil {
-			log.Printf("Error upserting drugs to DB: %s", err)
+			telemetry.Printf(ctx, "Error upserting drugs to DB: %s", err)
 			errs = append(errs, err)
 			continue
 		}
-		log.Println("Upserted drugs to DB")
+		telemetry.Println(ctx, "Upserted drugs to DB")
 
 		updatedDrugs := make([]*kafkapb.UpdatedDrugByVmedisID, 0, len(batch))
 		for _, drug := range batch {
@@ -215,30 +215,30 @@ func (s *Service) DumpDrugsFromVmedisToDB(ctx context.Context) error {
 			})
 		}
 
-		log.Printf("Producing %d %s messages [batch %d]", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum)
+		telemetry.Printf(ctx, "Producing %d %s messages [batch %d]", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum)
 
 		if err := s.producer.ProduceUpdatedDrugsByVmedisID(ctx, updatedDrugs); err != nil {
-			log.Printf("Error producing %d %s messages [batch %d]: %s", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum, err)
+			telemetry.Printf(ctx, "Error producing %d %s messages [batch %d]: %s", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum, err)
 			errs = append(errs, err)
 		} else {
-			log.Printf("Produced %d %s messages [batch %d]", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum)
+			telemetry.Printf(ctx, "Produced %d %s messages [batch %d]", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum)
 		}
 
-		log.Printf("Finished dumping drugs batch %d, number of drugs: %d", batchNum, len(batch))
+		telemetry.Printf(ctx, "Finished dumping drugs batch %d, number of drugs: %d", batchNum, len(batch))
 	}
 
 	if len(errs) > 0 {
 		return fmt.Errorf("dump drugs from Vmedis to DB: %w", errors.Join(errs...))
 	}
 
-	log.Println("Finished dumping drugs from Vmedis to DB")
+	telemetry.Println(ctx, "Finished dumping drugs from Vmedis to DB")
 	return nil
 }
 
 func (s *Service) DumpDrugDetailsFromVmedisToDBByVmedisCode(ctx context.Context, vmedisCode string) error {
-	log.Printf("Starting to dump drug details of %s from Vmedis to DB", vmedisCode)
+	telemetry.Printf(ctx, "Starting to dump drug details of %s from Vmedis to DB", vmedisCode)
 
-	log.Printf("Getting drug %s from DB", vmedisCode)
+	telemetry.Printf(ctx, "Getting drug %s from DB", vmedisCode)
 	drugs, err := s.db.GetDrugsByVmedisCodesUpdatedAfter(ctx, []string{vmedisCode}, time.Now().Add(-drugsUpdatedAtThresholds[0]))
 	if err != nil {
 		return fmt.Errorf("get drug %s from DB: %w", vmedisCode, err)
@@ -254,16 +254,16 @@ func (s *Service) DumpDrugDetailsFromVmedisToDBByVmedisCode(ctx context.Context,
 
 // DumpDrugDetailsFromVmedisToDBByVmedisID dumps the details of a drug from Vmedis to DB.
 func (s *Service) DumpDrugDetailsFromVmedisToDBByVmedisID(ctx context.Context, vmedisID int64) error {
-	log.Printf("Starting to dump drug details of %d from Vmedis to DB", vmedisID)
+	telemetry.Printf(ctx, "Starting to dump drug details of %d from Vmedis to DB", vmedisID)
 
-	log.Printf("Getting drug %d from Vmedis", vmedisID)
+	telemetry.Printf(ctx, "Getting drug %d from Vmedis", vmedisID)
 	drug, err := s.vmedis.GetDrug(ctx, vmedisID)
 	if err != nil {
 		return fmt.Errorf("get drug %d from Vmedis: %w", vmedisID, err)
 	}
-	log.Printf("Got drug %d from Vmedis", vmedisID)
+	telemetry.Printf(ctx, "Got drug %d from Vmedis", vmedisID)
 
-	log.Printf("Upserting drug %d details to DB", vmedisID)
+	telemetry.Printf(ctx, "Upserting drug %d details to DB", vmedisID)
 	if err := s.db.UpsertVmedisDrug(
 		ctx,
 		drug,
@@ -272,21 +272,21 @@ func (s *Service) DumpDrugDetailsFromVmedisToDBByVmedisID(ctx context.Context, v
 	); err != nil {
 		return fmt.Errorf("upsert drug %d details to DB: %w", vmedisID, err)
 	}
-	log.Printf("Upserted drug %d details to DB", vmedisID)
+	telemetry.Printf(ctx, "Upserted drug %d details to DB", vmedisID)
 
-	log.Printf("Upserting %d drug %d units to DB", len(drug.Units), vmedisID)
+	telemetry.Printf(ctx, "Upserting %d drug %d units to DB", len(drug.Units), vmedisID)
 	if err := s.db.UpsertVmedisDrugUnits(ctx, drug.VmedisCode, drug.Units); err != nil {
 		return fmt.Errorf("upsert drug %d units to DB: %w", vmedisID, err)
 	}
-	log.Printf("Upserted %d drug %d units to DB", len(drug.Units), vmedisID)
+	telemetry.Printf(ctx, "Upserted %d drug %d units to DB", len(drug.Units), vmedisID)
 
-	log.Printf("Upserting %d drug %d stocks to DB", len(drug.Stocks), vmedisID)
+	telemetry.Printf(ctx, "Upserting %d drug %d stocks to DB", len(drug.Stocks), vmedisID)
 	if err := s.db.UpsertVmedisDrugStocks(ctx, drug.VmedisCode, drug.Stocks); err != nil {
 		return fmt.Errorf("upsert drug %d stocks to DB: %w", vmedisID, err)
 	}
-	log.Printf("Upserted %d drug %d stocks to DB", len(drug.Stocks), vmedisID)
+	telemetry.Printf(ctx, "Upserted %d drug %d stocks to DB", len(drug.Stocks), vmedisID)
 
-	log.Printf("Finished dumping drug details of %d from Vmedis to DB", vmedisID)
+	telemetry.Printf(ctx, "Finished dumping drug details of %d from Vmedis to DB", vmedisID)
 	return nil
 }
 

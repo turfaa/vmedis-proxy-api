@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"strconv"
 
 	"github.com/turfaa/vmedis-proxy-api/cui"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/render"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 type ApiHandler struct {
@@ -143,9 +143,11 @@ func (h *ApiHandler) DumpShiftsFromVmedisToDB(c *gin.Context) {
 		return
 	}
 
+	// The dump outlives the request: keep its trace, not its cancellation.
+	ctx := context.WithoutCancel(c.Request.Context())
 	go func() {
-		if err := h.service.DumpShiftsFromVmedisToDB(context.Background(), from, to); err != nil {
-			log.Printf("Failed to dump shifts from vmedis to db: %s", err)
+		if err := h.service.DumpShiftsFromVmedisToDB(ctx, from, to); err != nil {
+			telemetry.Printf(ctx, "Failed to dump shifts from vmedis to db: %s", err)
 		}
 	}()
 

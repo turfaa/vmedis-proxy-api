@@ -31,13 +31,14 @@ func Execute() {
 		shutdown = func(context.Context) error { return nil }
 	}
 
-	// Every run is one trace, so a cron job's calls to vmedis, the database
-	// and kafka can be seen together. The server's requests are traces of
-	// their own.
+	// Every run of a one-shot command (a cron job) is one trace, so its calls
+	// to vmedis, the database and kafka, and all its logs, can be seen
+	// together. Long-running commands trace each request or message instead.
 	ctx := context.Background()
 	var span trace.Span
-	if command != "serve" {
+	if !longRunningCommands[command] {
 		ctx, span = telemetry.Tracer().Start(ctx, command)
+		telemetry.SetRunSpan(span)
 	}
 
 	err = rootCmd.ExecuteContext(ctx)
@@ -59,6 +60,12 @@ func Execute() {
 	if err != nil {
 		os.Exit(1)
 	}
+}
+
+// longRunningCommands run until stopped: they are not one trace.
+var longRunningCommands = map[string]bool{
+	"serve":                            true,
+	"drugs run-updated-drugs-consumer": true,
 }
 
 // commandName is the subcommand args run, e.g. "sales dump", without flags.

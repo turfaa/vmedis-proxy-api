@@ -65,4 +65,3 @@ func TestTracing_RecordsStatementsWithoutArguments(t *testing.T) {
 		}
 	}
 }
-

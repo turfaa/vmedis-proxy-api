@@ -3,7 +3,6 @@ package token
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/redis/go-redis/v9"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/turfaa/vmedis-proxy-api/database/models"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 type Service struct {
@@ -71,13 +71,13 @@ func (s *Service) RefreshTokens(ctx context.Context) error {
 	}
 
 	if !acquired {
-		log.Println("Tokens are already being refreshed by another process, skipping")
+		telemetry.Println(ctx, "Tokens are already being refreshed by another process, skipping")
 		return nil
 	}
 
 	defer func() {
 		if err := s.redisDB.ReleaseRefreshLock(context.WithoutCancel(ctx), token); err != nil {
-			log.Printf("Failed to release token refresh lock: %s", err)
+			telemetry.Printf(ctx, "Failed to release token refresh lock: %s", err)
 		}
 	}()
 

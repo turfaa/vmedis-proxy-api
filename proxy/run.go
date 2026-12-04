@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
@@ -48,6 +49,12 @@ type Config struct {
 // Run runs the proxy server.
 func Run(config Config) {
 	log.Println("Starting proxy server")
+
+	// Debug mode prints plain-text lines (routes, warnings) among the JSON
+	// logs. GIN_MODE still overrides it.
+	if os.Getenv(gin.EnvGinMode) == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
 
 	apiServer := NewApiServer(
 		config.DB,

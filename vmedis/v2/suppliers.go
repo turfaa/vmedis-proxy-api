@@ -3,8 +3,9 @@ package vmedisv2
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // Supplier is a supplier in vmedis.
@@ -32,7 +33,7 @@ const suppliersPageSize = 1000
 func (c *Client) GetAllSuppliers(ctx context.Context) ([]Supplier, error) {
 	var suppliers []Supplier
 	for page, offset := 1, 0; ; page, offset = page+1, offset+suppliersPageSize {
-		log.Printf("Getting suppliers page %d (%d per page)", page, suppliersPageSize)
+		telemetry.Printf(ctx, "Getting suppliers page %d (%d per page)", page, suppliersPageSize)
 
 		// Without "supaktif", both active and inactive suppliers are listed.
 		var rows []supplierRow
@@ -44,7 +45,7 @@ func (c *Client) GetAllSuppliers(ctx context.Context) ([]Supplier, error) {
 			return nil, fmt.Errorf("get suppliers page %d: %w", page, err)
 		}
 
-		log.Printf("Got %d suppliers from page %d", len(rows), page)
+		telemetry.Printf(ctx, "Got %d suppliers from page %d", len(rows), page)
 
 		for _, row := range rows {
 			suppliers = append(suppliers, row.toSupplier())
@@ -55,7 +56,7 @@ func (c *Client) GetAllSuppliers(ctx context.Context) ([]Supplier, error) {
 		}
 	}
 
-	log.Printf("Got %d suppliers", len(suppliers))
+	telemetry.Printf(ctx, "Got %d suppliers", len(suppliers))
 
 	return suppliers, nil
 }

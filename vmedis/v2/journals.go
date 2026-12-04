@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // The calls below are the ones the vmedis "Data Jurnal Keuangan" page
@@ -211,7 +212,7 @@ func (c *Client) FindJournalEntries(ctx context.Context, filter JournalEntryFilt
 		for _, row := range res.Data {
 			t, err := time.ParseInLocation(time.DateTime, strings.TrimSpace(row.Date), time.Local)
 			if err != nil {
-				log.Printf("Journal entry %d has an unparseable date %q: %s", int(row.ID), row.Date, err)
+				telemetry.Printf(ctx, "Journal entry %d has an unparseable date %q: %s", int(row.ID), row.Date, err)
 			}
 
 			entries = append(entries, JournalEntry{

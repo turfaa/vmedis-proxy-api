@@ -3,7 +3,6 @@ package drug
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/kafkapb"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
@@ -108,9 +108,11 @@ func (h *ApiHandler) GetSalesBasedDrugsToStockOpname(c *gin.Context) {
 
 // DumpDrugs handles requests to dump the drugs.
 func (h *ApiHandler) DumpDrugs(c *gin.Context) {
+	// The dump outlives the request: keep its trace, not its cancellation.
+	ctx := context.WithoutCancel(c.Request.Context())
 	go func() {
-		if err := h.service.DumpDrugsFromVmedisToDB(context.Background()); err != nil {
-			log.Printf("failed to dump drugs: %s", err)
+		if err := h.service.DumpDrugsFromVmedisToDB(ctx); err != nil {
+			telemetry.Printf(ctx, "failed to dump drugs: %s", err)
 		}
 	}()
 
@@ -148,7 +150,7 @@ func (h *ConsumerHandler) DumpDrugDetailsByVmedisCode(ctx context.Context, kafka
 		return nil
 	}
 
-	log.Printf("Processing message %s to dump drug details by vmedis code", payload.RequestKey)
+	telemetry.Printf(ctx, "Processing message %s to dump drug details by vmedis code", payload.RequestKey)
 
 	if err := h.service.DumpDrugDetailsFromVmedisToDBByVmedisCode(ctx, payload.VmedisCode); err != nil {
 		return fmt.Errorf("failed to dump drug details by vmedis code: %s", err)
@@ -176,7 +178,7 @@ func (h *ConsumerHandler) DumpDrugDetailsByVmedisID(ctx context.Context, kafkaMe
 		return nil
 	}
 
-	log.Printf("Processing message %s to dump drug details by vmedis id", payload.RequestKey)
+	telemetry.Printf(ctx, "Processing message %s to dump drug details by vmedis id", payload.RequestKey)
 
 	if err := h.service.DumpDrugDetailsFromVmedisToDBByVmedisID(ctx, payload.VmedisId); err != nil {
 		return fmt.Errorf("failed to dump drug details by vmedis id: %s", err)

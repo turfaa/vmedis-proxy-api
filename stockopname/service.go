@@ -3,7 +3,6 @@ package stockopname
 import (
 	"context"
 	"fmt"
-	"log"
 	"math"
 	"sort"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/kafkapb"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -131,7 +131,7 @@ func (s *Service) DumpTodayStockOpnamesFromVmedisToDB(ctx context.Context) error
 }
 
 func (s *Service) DumpStockOpnamesBetweenDatesFromVmedisToDB(ctx context.Context, startDate, endDate time.Time) error {
-	log.Printf("Dumping stock opnames from %s to %s", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
+	telemetry.Printf(ctx, "Dumping stock opnames from %s to %s", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 
 	stockOpnames, err := s.vmedis.GetAllStockOpnamesBetweenDates(ctx, startDate, endDate)
 	if err != nil {
@@ -139,17 +139,17 @@ func (s *Service) DumpStockOpnamesBetweenDatesFromVmedisToDB(ctx context.Context
 	}
 
 	if len(stockOpnames) == 0 {
-		log.Println("No stock opnames found")
+		telemetry.Println(ctx, "No stock opnames found")
 		return nil
 	}
 
-	log.Printf("Got %d stock opnames from Vmedis", len(stockOpnames))
+	telemetry.Printf(ctx, "Got %d stock opnames from Vmedis", len(stockOpnames))
 
-	log.Println("Upserting stock opnames to DB")
+	telemetry.Println(ctx, "Upserting stock opnames to DB")
 	if err := s.db.UpsertVmedisStockOpnames(ctx, stockOpnames); err != nil {
 		return fmt.Errorf("upsert vmedis stock opnames: %w", err)
 	}
-	log.Println("Done upserting stock opnames to DB")
+	telemetry.Println(ctx, "Done upserting stock opnames to DB")
 
 	ids := VmedisStockOpnameIDs(stockOpnames)
 	kafkaMessages := make([]*kafkapb.UpdatedDrugByVmedisCode, 0, len(stockOpnames))
@@ -160,14 +160,14 @@ func (s *Service) DumpStockOpnamesBetweenDatesFromVmedisToDB(ctx context.Context
 		})
 	}
 
-	log.Printf("Producing %d updated drugs kafka messages", len(kafkaMessages))
+	telemetry.Printf(ctx, "Producing %d updated drugs kafka messages", len(kafkaMessages))
 	if err := s.drugProducer.ProduceUpdatedDrugByVmedisCode(ctx, kafkaMessages); err != nil {
-		log.Printf("Error producing updated drugs: %s", err)
+		telemetry.Printf(ctx, "Error producing updated drugs: %s", err)
 	} else {
-		log.Printf("Produced %d updated drugs kafka messages", len(kafkaMessages))
+		telemetry.Printf(ctx, "Produced %d updated drugs kafka messages", len(kafkaMessages))
 	}
 
-	log.Println("Done dumping stock opnames")
+	telemetry.Println(ctx, "Done dumping stock opnames")
 	return nil
 }
 

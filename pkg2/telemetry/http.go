@@ -1,13 +1,17 @@
 package telemetry
 
 import (
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -36,6 +40,23 @@ func HTTPTransport(base http.RoundTripper, opts ...otelhttp.Option) http.RoundTr
 	}
 
 	return otelhttp.NewTransport(base, opts...)
+}
+
+// GinRecovery answers 500 to a request whose handler panicked, and logs the
+// panic and its stack as JSON with the request's trace ID, where
+// gin.Recovery would print plain text.
+func GinRecovery() gin.HandlerFunc {
+	return gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, recovered any) {
+		ctx := c.Request.Context()
+		err := fmt.Errorf("panic: %v", recovered)
+
+		span := trace.SpanFromContext(ctx)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+
+		slog.ErrorContext(ctx, "Handler panicked", "error", err, "stack", string(debug.Stack()))
+		c.AbortWithStatus(http.StatusInternalServerError)
+	})
 }
 
 // GinMiddleware names the request's span and metrics after its route

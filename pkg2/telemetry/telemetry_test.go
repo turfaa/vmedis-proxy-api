@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -84,5 +85,54 @@ func TestGinMiddleware_NamesSpanByRoute(t *testing.T) {
 	}
 	if route != "/api/v1/drugs/:code" {
 		t.Errorf("http.route = %q, want /api/v1/drugs/:code", route)
+	}
+}
+
+func TestPrintf_UsesRunSpanWithoutContextSpan(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(traceHandler{slog.NewJSONHandler(&buf, nil)}))
+	t.Cleanup(func() {
+		slog.SetDefault(prev)
+		runSpan.Store(nil)
+	})
+
+	_, span := sdktrace.NewTracerProvider().Tracer("test").Start(context.Background(), "sales dump")
+	SetRunSpan(span)
+
+	Printf(context.Background(), "dumped %d sales", 3)
+	Printf(context.Background(), "failed: %s", errors.New("boom"))
+
+	lines := bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n"))
+	if len(lines) != 2 {
+		t.Fatalf("got %d log lines, want 2: %s", len(lines), buf.String())
+	}
+
+	for i, want := range []struct{ level, msg string }{{"INFO", "dumped 3 sales"}, {"ERROR", "failed: boom"}} {
+		var record map[string]any
+		if err := json.Unmarshal(lines[i], &record); err != nil {
+			t.Fatal(err)
+		}
+		if record["level"] != want.level || record["msg"] != want.msg {
+			t.Errorf("line %d = %v, want level %s msg %q", i, record, want.level, want.msg)
+		}
+		if record["trace_id"] != span.SpanContext().TraceID().String() {
+			t.Errorf("line %d trace_id = %v, want the run's", i, record["trace_id"])
+		}
+	}
+}
+
+func TestGinRecovery_Answers500(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	r := gin.New()
+	r.Use(GinRecovery())
+	r.GET("/boom", func(*gin.Context) { panic("boom") })
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/boom", nil))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", rec.Code)
 	}
 }

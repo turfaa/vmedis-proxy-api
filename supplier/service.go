@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -73,7 +73,7 @@ func (s *Service) StartDumpSuppliersFromVmedisToDB(ctx context.Context) error {
 		defer cancel()
 
 		if err := s.dumpSuppliersFromVmedisToDB(ctx); err != nil {
-			log.Printf("Failed to dump suppliers from vmedis to DB: %s", err)
+			telemetry.Printf(ctx, "Failed to dump suppliers from vmedis to DB: %s", err)
 		}
 	}()
 
@@ -107,13 +107,13 @@ func (s *Service) acquireDumpLock(ctx context.Context) (release func(), err erro
 
 	return func() {
 		if err := s.redisDB.ReleaseDumpLock(context.WithoutCancel(ctx), token); err != nil {
-			log.Printf("Failed to release supplier dump lock: %s", err)
+			telemetry.Printf(ctx, "Failed to release supplier dump lock: %s", err)
 		}
 	}, nil
 }
 
 func (s *Service) dumpSuppliersFromVmedisToDB(ctx context.Context) error {
-	log.Println("Dumping suppliers from vmedis to DB")
+	telemetry.Println(ctx, "Dumping suppliers from vmedis to DB")
 
 	suppliers, err := s.vmedis.GetAllSuppliers(ctx)
 	if err != nil {
@@ -130,7 +130,7 @@ func (s *Service) dumpSuppliersFromVmedisToDB(ctx context.Context) error {
 		return fmt.Errorf("upsert suppliers to DB: %w", err)
 	}
 
-	log.Printf("Upserted %d suppliers to DB", len(suppliers))
+	telemetry.Printf(ctx, "Upserted %d suppliers to DB", len(suppliers))
 
 	vmedisIDs := make([]int, len(suppliers))
 	for i, supplier := range suppliers {
@@ -142,6 +142,6 @@ func (s *Service) dumpSuppliersFromVmedisToDB(ctx context.Context) error {
 		return err
 	}
 
-	log.Printf("Dumped suppliers from vmedis to DB: %d suppliers in vmedis, %d soft-deleted", len(suppliers), deleted)
+	telemetry.Printf(ctx, "Dumped suppliers from vmedis to DB: %d suppliers in vmedis, %d soft-deleted", len(suppliers), deleted)
 	return nil
 }

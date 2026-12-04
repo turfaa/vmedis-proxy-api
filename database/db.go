@@ -2,17 +2,34 @@ package database
 
 import (
 	"fmt"
+	"log/slog"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/turfaa/vmedis-proxy-api/database/models"
 )
 
+// gormConfig logs through slog, so statements logged while serving a request
+// or running a job carry its trace ID. Only failed and slow statements are
+// logged, never with their arguments.
+func gormConfig() *gorm.Config {
+	return &gorm.Config{
+		Logger: logger.NewSlogLogger(slog.Default(), logger.Config{
+			SlowThreshold:             time.Second,
+			LogLevel:                  logger.Warn,
+			IgnoreRecordNotFoundError: true,
+			ParameterizedQueries:      true,
+		}),
+	}
+}
+
 // SqliteDB returns the sqlite database.
 func SqliteDB(path string) (*gorm.DB, error) {
-	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(path), gormConfig())
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
 	}
@@ -26,7 +43,7 @@ func SqliteDB(path string) (*gorm.DB, error) {
 
 // PostgresDB returns the postgres database.
 func PostgresDB(dsn string) (*gorm.DB, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dsn), gormConfig())
 	if err != nil {
 		return nil, fmt.Errorf("open postgres database: %w", err)
 	}

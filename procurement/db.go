@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +15,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/database"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/zstd2"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
@@ -83,7 +83,7 @@ func (d *Database) UpsertVmedisProcurements(ctx context.Context, procurements []
 
 		for _, p := range dbProcurements {
 			if len(p.ProcurementUnits) == 0 {
-				log.Printf("Procurement %s has no procurement units", p.InvoiceNumber)
+				telemetry.Printf(ctx, "Procurement %s has no procurement units", p.InvoiceNumber)
 				continue
 			}
 

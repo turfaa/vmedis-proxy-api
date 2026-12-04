@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 type ApiHandler struct {
@@ -33,9 +33,11 @@ func (h *ApiHandler) DumpProcurements(c *gin.Context) {
 		return
 	}
 
+	// The dump outlives the request: keep its trace, not its cancellation.
+	ctx := context.WithoutCancel(c.Request.Context())
 	go func() {
-		if err := h.service.DumpProcurementsBetweenDatesFromVmedisToDB(context.Background(), startDate, endDate); err != nil {
-			log.Printf("Failed to dump procurements from vmedis to DB: %s", err)
+		if err := h.service.DumpProcurementsBetweenDatesFromVmedisToDB(ctx, startDate, endDate); err != nil {
+			telemetry.Printf(ctx, "Failed to dump procurements from vmedis to DB: %s", err)
 		}
 	}()
 
@@ -58,9 +60,11 @@ func (h *ApiHandler) GetRecommendations(c *gin.Context) {
 }
 
 func (h *ApiHandler) DumpRecommendations(c *gin.Context) {
+	// The dump outlives the request: keep its trace, not its cancellation.
+	ctx := context.WithoutCancel(c.Request.Context())
 	go func() {
-		if err := h.service.DumpRecommendationsFromVmedisToRedis(context.Background()); err != nil {
-			log.Printf("Failed to dump recommendations from vmedis to redis: %s", err)
+		if err := h.service.DumpRecommendationsFromVmedisToRedis(ctx); err != nil {
+			telemetry.Printf(ctx, "Failed to dump recommendations from vmedis to redis: %s", err)
 		}
 	}()
 

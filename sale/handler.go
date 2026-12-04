@@ -2,10 +2,10 @@ package sale
 
 import (
 	"context"
-	"log"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
 
@@ -91,9 +91,11 @@ func (s *ApiHandler) GetSalesStatisticsSensors(c *gin.Context) {
 }
 
 func (s *ApiHandler) DumpTodaySales(c *gin.Context) {
+	// The dump outlives the request: keep its trace, not its cancellation.
+	ctx := context.WithoutCancel(c.Request.Context())
 	go func() {
-		if err := s.service.DumpTodaySalesStatisticsFromVmedisToDB(context.Background()); err != nil {
-			log.Printf("Error dumping today's sales: %s", err)
+		if err := s.service.DumpTodaySalesStatisticsFromVmedisToDB(ctx); err != nil {
+			telemetry.Printf(ctx, "Error dumping today's sales: %s", err)
 		}
 	}()
 

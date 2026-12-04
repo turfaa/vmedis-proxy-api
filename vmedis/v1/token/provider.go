@@ -12,6 +12,7 @@ import (
 
 	"github.com/turfaa/vmedis-proxy-api/database/models"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // Provider provides the non-expired tokens of one vmedis version.
@@ -57,7 +58,7 @@ func (m *Provider) startReloader() {
 }
 
 func (m *Provider) ReloadTokens(ctx context.Context) error {
-	log.Printf("Reloading %s tokens", m.version)
+	telemetry.Printf(ctx, "Reloading %s tokens", m.version)
 
 	activeTokens, err := m.db.GetNonExpiredTokensOfVersion(ctx, m.version)
 	if err != nil {
@@ -72,7 +73,7 @@ func (m *Provider) ReloadTokens(ctx context.Context) error {
 	m.activeTokens = activeTokenStrings
 	m.activeTokensLock.Unlock()
 
-	log.Printf("Finished reloading, got %d active %s tokens", len(activeTokens), m.version)
+	telemetry.Printf(ctx, "Finished reloading, got %d active %s tokens", len(activeTokens), m.version)
 
 	return nil
 }

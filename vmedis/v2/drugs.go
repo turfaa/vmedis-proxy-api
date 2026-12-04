@@ -4,9 +4,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // Drug is a drug in vmedis.
@@ -70,7 +71,7 @@ const drugsPageSize = 100
 func (c *Client) GetAllDrugs(ctx context.Context) ([]Drug, error) {
 	var drugs []Drug
 	for page := 1; ; page++ {
-		log.Printf("Getting drugs page %d (%d per page)", page, drugsPageSize)
+		telemetry.Printf(ctx, "Getting drugs page %d (%d per page)", page, drugsPageSize)
 
 		var res struct {
 			Status  int       `json:"status"`
@@ -94,7 +95,7 @@ func (c *Client) GetAllDrugs(ctx context.Context) ([]Drug, error) {
 			return nil, fmt.Errorf("get drugs page %d: status %d: %s", page, res.Status, res.Message)
 		}
 
-		log.Printf("Got %d drugs from page %d, %d of %d", len(res.Data), page, len(drugs)+len(res.Data), int(res.Total))
+		telemetry.Printf(ctx, "Got %d drugs from page %d, %d of %d", len(res.Data), page, len(drugs)+len(res.Data), int(res.Total))
 
 		for _, row := range res.Data {
 			drugs = append(drugs, row.toDrug())
@@ -110,7 +111,7 @@ func (c *Client) GetAllDrugs(ctx context.Context) ([]Drug, error) {
 		return nil, fmt.Errorf("got no drugs")
 	}
 
-	log.Printf("Got %d drugs", len(drugs))
+	telemetry.Printf(ctx, "Got %d drugs", len(drugs))
 
 	return drugs, nil
 }

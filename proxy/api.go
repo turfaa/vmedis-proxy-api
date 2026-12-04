@@ -50,7 +50,7 @@ type ApiServer struct {
 // GinEngine returns the gin engine of the proxy api server.
 func (s *ApiServer) GinEngine() *gin.Engine {
 	r := gin.New()
-	r.Use(telemetry.GinMiddleware(), gin.Recovery())
+	r.Use(telemetry.GinMiddleware(), telemetry.GinRecovery())
 
 	r.Use(gzip.Gzip(gzip.DefaultCompression))
 	r.Use(cors.Default())

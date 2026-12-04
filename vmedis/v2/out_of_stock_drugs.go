@@ -3,8 +3,9 @@ package vmedisv2
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // OutOfStockDrug is a drug whose stock is at or below its minimum stock.
@@ -32,7 +33,7 @@ const outOfStockDrugsPageSize = 1000
 func (c *Client) GetAllOutOfStockDrugs(ctx context.Context) ([]OutOfStockDrug, error) {
 	var drugs []OutOfStockDrug
 	for page, offset := 1, 0; ; page, offset = page+1, offset+outOfStockDrugsPageSize {
-		log.Printf("Getting out-of-stock drugs page %d (%d per page)", page, outOfStockDrugsPageSize)
+		telemetry.Printf(ctx, "Getting out-of-stock drugs page %d (%d per page)", page, outOfStockDrugsPageSize)
 
 		var res struct {
 			Data []outOfStockDrugRow `json:"data"`
@@ -48,7 +49,7 @@ func (c *Client) GetAllOutOfStockDrugs(ctx context.Context) ([]OutOfStockDrug, e
 			return nil, fmt.Errorf("get out-of-stock drugs page %d: %w", page, err)
 		}
 
-		log.Printf("Got %d out-of-stock drugs from page %d", len(res.Data), page)
+		telemetry.Printf(ctx, "Got %d out-of-stock drugs from page %d", len(res.Data), page)
 
 		for _, row := range res.Data {
 			drugs = append(drugs, row.toOutOfStockDrug())
@@ -59,7 +60,7 @@ func (c *Client) GetAllOutOfStockDrugs(ctx context.Context) ([]OutOfStockDrug, e
 		}
 	}
 
-	log.Printf("Got %d out-of-stock drugs", len(drugs))
+	telemetry.Printf(ctx, "Got %d out-of-stock drugs", len(drugs))
 
 	return drugs, nil
 }

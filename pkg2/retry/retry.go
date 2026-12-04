@@ -6,9 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math/rand/v2"
 	"time"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // Config controls how Do retries an operation.
@@ -59,7 +60,7 @@ func Do[T any](ctx context.Context, cfg Config, op func(ctx context.Context) (T,
 			backoff = cfg.MaxBackoff
 		}
 
-		log.Printf("retrying after error: %v (attempt %d/%d, next backoff %s)", err, attempt, cfg.MaxRetries, backoff)
+		telemetry.Printf(ctx, "retrying after error: %v (attempt %d/%d, next backoff %s)", err, attempt, cfg.MaxRetries, backoff)
 	}
 }
 

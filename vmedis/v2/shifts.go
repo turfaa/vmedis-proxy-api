@@ -3,9 +3,10 @@ package vmedisv2
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"time"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 // Shift is a cashier shift in vmedis.
@@ -53,14 +54,14 @@ func (c *Client) GetAllShiftsBetweenTimes(ctx context.Context, startTime, endTim
 
 	var shifts []Shift
 	for page, offset := 1, 0; ; page, offset = page+1, offset+shiftsPageSize {
-		log.Printf("Getting shifts %s page %d (%d per page)", times, page, shiftsPageSize)
+		telemetry.Printf(ctx, "Getting shifts %s page %d (%d per page)", times, page, shiftsPageSize)
 
 		rows, err := c.getShiftsPage(ctx, startTime, endTime, offset)
 		if err != nil {
 			return nil, fmt.Errorf("get shifts %s page %d: %w", times, page, err)
 		}
 
-		log.Printf("Got %d shifts from %s page %d", len(rows), times, page)
+		telemetry.Printf(ctx, "Got %d shifts from %s page %d", len(rows), times, page)
 
 		for _, row := range rows {
 			shift, err := row.toShift()
@@ -75,7 +76,7 @@ func (c *Client) GetAllShiftsBetweenTimes(ctx context.Context, startTime, endTim
 		}
 	}
 
-	log.Printf("Got %d shifts %s", len(shifts), times)
+	telemetry.Printf(ctx, "Got %d shifts %s", len(shifts), times)
 
 	return shifts, nil
 }

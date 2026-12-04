@@ -12,6 +12,7 @@ import (
 	"github.com/segmentio/kafka-go"
 	"gorm.io/gorm"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -45,17 +46,17 @@ func RunUpdatedDrugsConsumer(ctx context.Context, config ConsumerConfig) {
 	go func() {
 		sig := <-done
 
-		log.Printf("%s signal received, shutting down consumers", sig)
+		telemetry.Printf(ctx, "%s signal received, shutting down consumers", sig)
 		consumer.Close()
 	}()
 
 	go func() {
 		<-ctx.Done()
 
-		log.Printf("Context done [%s], shutting down consumers", ctx.Err())
+		telemetry.Printf(ctx, "Context done [%s], shutting down consumers", ctx.Err())
 		consumer.Close()
 	}()
 
 	wg.Wait()
-	log.Println("Consumers shut down successfully")
+	telemetry.Println(ctx, "Consumers shut down successfully")
 }

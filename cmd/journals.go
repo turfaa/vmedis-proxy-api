@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -67,7 +68,7 @@ func runJournalSmokeTest(cmd *cobra.Command, dateStr, creditCode, debitCode stri
 	if ids[creditCode] == 0 || ids[debitCode] == 0 {
 		return fmt.Errorf("account %s or %s not found among %d accounts", creditCode, debitCode, len(accounts))
 	}
-	log.Printf("OK accounts: %s = %d, %s = %d", creditCode, ids[creditCode], debitCode, ids[debitCode])
+	telemetry.Printf(ctx, "OK accounts: %s = %d, %s = %d", creditCode, ids[creditCode], debitCode, ids[debitCode])
 
 	voucherNo, err := client.ReserveJournalVoucherNo(ctx, date)
 	if err != nil {
@@ -75,9 +76,9 @@ func runJournalSmokeTest(cmd *cobra.Command, dateStr, creditCode, debitCode stri
 	}
 	wantPrefix := "JRLM" + date.Format("060102")
 	if strings.HasPrefix(voucherNo, wantPrefix) {
-		log.Printf("OK No. Bukti %s uses the date", voucherNo)
+		telemetry.Printf(ctx, "OK No. Bukti %s uses the date", voucherNo)
 	} else {
-		log.Printf("CHECK No. Bukti %s does not start with %s", voucherNo, wantPrefix)
+		telemetry.Printf(ctx, "CHECK No. Bukti %s does not start with %s", voucherNo, wantPrefix)
 	}
 
 	description := fmt.Sprintf("TEST HAPUS - smoke test jurnal %s", time.Now().Format("20060102150405"))
@@ -92,18 +93,18 @@ func runJournalSmokeTest(cmd *cobra.Command, dateStr, creditCode, debitCode stri
 	if err != nil {
 		return fmt.Errorf("create the test entry (check vmedis for %q): %w", description, err)
 	}
-	log.Printf("OK created %s (jrlid %d), %q", created.VoucherNo, created.ID, description)
+	telemetry.Printf(ctx, "OK created %s (jrlid %d), %q", created.VoucherNo, created.ID, description)
 
 	defer func() {
 		if keep {
-			log.Printf("Kept %s (jrlid %d); delete it in vmedis", created.VoucherNo, created.ID)
+			telemetry.Printf(ctx, "Kept %s (jrlid %d); delete it in vmedis", created.VoucherNo, created.ID)
 			return
 		}
 		if err := client.DeleteJournalEntry(ctx, created.ID); err != nil {
-			log.Printf("FAIL deleting %s (jrlid %d), delete it in vmedis: %s", created.VoucherNo, created.ID, err)
+			telemetry.Printf(ctx, "FAIL deleting %s (jrlid %d), delete it in vmedis: %s", created.VoucherNo, created.ID, err)
 			return
 		}
-		log.Printf("OK deleted %s", created.VoucherNo)
+		telemetry.Printf(ctx, "OK deleted %s", created.VoucherNo)
 	}()
 
 	for _, filter := range []string{"", description} {
@@ -121,9 +122,9 @@ func runJournalSmokeTest(cmd *cobra.Command, dateStr, creditCode, debitCode stri
 
 		switch {
 		case found == nil:
-			log.Printf("FAIL listing with keterangan filter %q: %d entries, the test entry is not among them", filter, len(entries))
+			telemetry.Printf(ctx, "FAIL listing with keterangan filter %q: %d entries, the test entry is not among them", filter, len(entries))
 		default:
-			log.Printf("OK listing with keterangan filter %q: %d entries, the test entry is listed under user %q at %s", filter, len(entries), found.Username, found.Time)
+			telemetry.Printf(ctx, "OK listing with keterangan filter %q: %d entries, the test entry is listed under user %q at %s", filter, len(entries), found.Username, found.Time)
 		}
 	}
 
@@ -136,14 +137,14 @@ func runJournalSmokeTest(cmd *cobra.Command, dateStr, creditCode, debitCode stri
 		Amount:          1,
 	})
 	if err != nil {
-		log.Printf("OK a reused No. Bukti is rejected: %s", err)
+		telemetry.Printf(ctx, "OK a reused No. Bukti is rejected: %s", err)
 	} else {
-		log.Printf("CHECK a reused No. Bukti is accepted, as %s (jrlid %d)", reused.VoucherNo, reused.ID)
+		telemetry.Printf(ctx, "CHECK a reused No. Bukti is accepted, as %s (jrlid %d)", reused.VoucherNo, reused.ID)
 		if !keep {
 			if err := client.DeleteJournalEntry(ctx, reused.ID); err != nil {
-				log.Printf("FAIL deleting %s (jrlid %d), delete it in vmedis: %s", reused.VoucherNo, reused.ID, err)
+				telemetry.Printf(ctx, "FAIL deleting %s (jrlid %d), delete it in vmedis: %s", reused.VoucherNo, reused.ID, err)
 			} else {
-				log.Printf("OK deleted %s (jrlid %d)", reused.VoucherNo, reused.ID)
+				telemetry.Printf(ctx, "OK deleted %s (jrlid %d)", reused.VoucherNo, reused.ID)
 			}
 		}
 	}
