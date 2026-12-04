@@ -89,9 +89,7 @@ func (c *UpdatedDrugConsumer) StartConsumingDumpDrugDetailsByVmedisCode() error 
 
 func (c *UpdatedDrugConsumer) processDumpDrugDetailsByVmedisCode(messages <-chan kafka.Message) {
 	for m := range messages {
-		if err := c.handler.DumpDrugDetailsByVmedisCode(context.Background(), m); err != nil {
-			log.Printf("failed to dump drug details by vmedis code: %s", err)
-		}
+		processKafkaMessage(m, c.handler.DumpDrugDetailsByVmedisCode)
 	}
 }
 
@@ -138,9 +136,7 @@ func (c *UpdatedDrugConsumer) StartConsumingDumpDrugDetailsByVmedisID() error {
 
 func (c *UpdatedDrugConsumer) processDumpDrugDetailsByVmedisID(messages <-chan kafka.Message) {
 	for m := range messages {
-		if err := c.handler.DumpDrugDetailsByVmedisID(context.Background(), m); err != nil {
-			log.Printf("failed to dump drug details by vmedis id: %s", err)
-		}
+		processKafkaMessage(m, c.handler.DumpDrugDetailsByVmedisID)
 	}
 }
 

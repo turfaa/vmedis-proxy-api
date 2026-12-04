@@ -17,6 +17,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/journal"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/procurement"
 	"github.com/turfaa/vmedis-proxy-api/purchaseorder"
 	"github.com/turfaa/vmedis-proxy-api/rejecteddrug"
@@ -48,7 +49,8 @@ type ApiServer struct {
 
 // GinEngine returns the gin engine of the proxy api server.
 func (s *ApiServer) GinEngine() *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	r.Use(telemetry.GinMiddleware(), gin.Recovery())
 
 	r.Use(gzip.Gzip(gzip.DefaultCompression))
 	r.Use(cors.Default())

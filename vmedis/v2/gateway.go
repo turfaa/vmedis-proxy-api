@@ -10,8 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/turfaa/vmedis-proxy-api/pkg2/retry"
 	"github.com/turfaa/vmedis-proxy-api/vmedis/internal/httputil"
+	"github.com/turfaa/vmedis-proxy-api/vmedis/internal/vmetrics"
 )
 
 type GatewayClient struct {
@@ -50,7 +55,7 @@ func (o GatewayTargetOptions) String() string {
 func NewGatewayClient(baseUrl string, crypt *Crypt) *GatewayClient {
 	return &GatewayClient{
 		url:         baseUrl,
-		httpClient:  &http.Client{Timeout: time.Minute},
+		httpClient:  &http.Client{Timeout: time.Minute, Transport: vmetrics.Transport("v2")},
 		crypt:       *crypt,
 		retryConfig: retry.DefaultConfig,
 	}
@@ -58,7 +63,18 @@ func NewGatewayClient(baseUrl string, crypt *Crypt) *GatewayClient {
 
 // Call sends the request to the vmedis gateway, retrying transient failures,
 // and decodes the response into responseTarget.
-func (c *GatewayClient) Call(ctx context.Context, req GatewayRequest, responseTarget any) error {
+func (c *GatewayClient) Call(ctx context.Context, req GatewayRequest, responseTarget any) (err error) {
+	ctx, span := vmetrics.Tracer().Start(ctx, "vmedis.gateway "+req.TargetUrl,
+		trace.WithAttributes(attribute.String("vmedis.target", req.TargetUrl)),
+	)
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+	}()
+
 	retryConfig := c.retryConfig
 	if req.NoRetry {
 		retryConfig.MaxRetries = 0
@@ -72,9 +88,12 @@ func (c *GatewayClient) Call(ctx context.Context, req GatewayRequest, responseTa
 	}
 
 	if err := c.parseHTTPResponseBody(bodyBytes, responseTarget); err != nil {
+		// Includes errors the gateway reports with a success status.
+		vmetrics.RecordRequest(ctx, "v2", req.TargetUrl, vmetrics.OutcomeAPIError)
 		return fmt.Errorf("parse HTTP response body: %w", err)
 	}
 
+	vmetrics.RecordRequest(ctx, "v2", req.TargetUrl, vmetrics.OutcomeOK)
 	return nil
 }
 
@@ -86,6 +105,7 @@ func (c *GatewayClient) doHTTPRequest(ctx context.Context, req GatewayRequest) (
 
 	res, err := c.httpClient.Do(httpReq)
 	if err != nil {
+		vmetrics.RecordRequest(ctx, "v2", req.TargetUrl, vmetrics.OutcomeNetworkError)
 		return nil, fmt.Errorf("do HTTP request: %w", err)
 	}
 	defer res.Body.Close()
@@ -93,11 +113,13 @@ func (c *GatewayClient) doHTTPRequest(ctx context.Context, req GatewayRequest) (
 	bodyBytes, readErr := io.ReadAll(res.Body)
 
 	if err := httputil.EnsureSuccess(res); err != nil {
+		vmetrics.RecordRequest(ctx, "v2", req.TargetUrl, vmetrics.OutcomeHTTPError)
 		// The body says why, e.g. {"error":{"message":"Parameter 'login_a' wajib diisi."}}.
 		return nil, fmt.Errorf("%w: %.500s", err, bodyBytes)
 	}
 
 	if readErr != nil {
+		vmetrics.RecordRequest(ctx, "v2", req.TargetUrl, vmetrics.OutcomeNetworkError)
 		return nil, fmt.Errorf("read response body: %w", readErr)
 	}
 

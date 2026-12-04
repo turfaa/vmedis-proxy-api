@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"crypto/tls"
+	"github.com/redis/go-redis/extra/redisotel/v9"
 	"log"
 	"net"
 	"net/smtp"
@@ -93,6 +94,12 @@ func getDatabase() *gorm.DB {
 		log.Fatalf("Error opening database: %s", err)
 	}
 
+	// Query arguments hold patient, sales and salary data: keep them out of
+	// spans.
+	if err := newDB.Use(database.Tracing{}); err != nil {
+		log.Fatalf("Error instrumenting database: %s", err)
+	}
+
 	if !db.CompareAndSwap(nil, newDB) {
 		return db.Load()
 	}
@@ -156,6 +163,13 @@ func getRedisClient() redis.UniversalClient {
 	}
 
 	newClient := redis.NewUniversalClient(options)
+
+	if err := redisotel.InstrumentTracing(newClient, redisotel.WithDBStatement(false)); err != nil {
+		log.Fatalf("Error instrumenting Redis tracing: %s", err)
+	}
+	if err := redisotel.InstrumentMetrics(newClient); err != nil {
+		log.Fatalf("Error instrumenting Redis metrics: %s", err)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

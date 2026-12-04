@@ -1,13 +1,19 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 var (
@@ -17,10 +23,52 @@ var (
 var rootCmd = &cobra.Command{}
 
 func Execute() {
-	err := rootCmd.Execute()
+	command := commandName(os.Args[1:])
+
+	shutdown, err := telemetry.Setup(context.Background(), command)
+	if err != nil {
+		slog.Error("Setting up telemetry, continuing without it", "error", err)
+		shutdown = func(context.Context) error { return nil }
+	}
+
+	// Every run is one trace, so a cron job's calls to vmedis, the database
+	// and kafka can be seen together. The server's requests are traces of
+	// their own.
+	ctx := context.Background()
+	var span trace.Span
+	if command != "serve" {
+		ctx, span = telemetry.Tracer().Start(ctx, command)
+	}
+
+	err = rootCmd.ExecuteContext(ctx)
+
+	if span != nil {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := shutdown(shutdownCtx); err != nil {
+		slog.Warn("Flushing telemetry", "error", err)
+	}
+
 	if err != nil {
 		os.Exit(1)
 	}
+}
+
+// commandName is the subcommand args run, e.g. "sales dump", without flags.
+func commandName(args []string) string {
+	cmd, _, err := rootCmd.Find(args)
+	if err != nil || cmd == rootCmd {
+		return "root"
+	}
+
+	return strings.TrimSpace(strings.TrimPrefix(cmd.CommandPath(), rootCmd.CommandPath()))
 }
 
 func init() {

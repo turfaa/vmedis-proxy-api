@@ -6,15 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/time/rate"
 
 	"github.com/turfaa/vmedis-proxy-api/pkg2/retry"
 	"github.com/turfaa/vmedis-proxy-api/vmedis/internal/httputil"
+	"github.com/turfaa/vmedis-proxy-api/vmedis/internal/vmetrics"
 )
 
 // Client is the main struct for the vmedis client.
@@ -38,7 +40,7 @@ func New(
 ) *Client {
 	return &Client{
 		BaseUrl:       baseUrl,
-		httpClient:    &http.Client{Timeout: time.Minute},
+		httpClient:    &http.Client{Timeout: time.Minute, Transport: vmetrics.Transport("v1")},
 		concurrency:   concurrency,
 		limiter:       limiter,
 		retryConfig:   retry.DefaultConfig,
@@ -81,6 +83,8 @@ func (c *Client) getWithSessionId(ctx context.Context, path, sessionId string, a
 // it is retried only if retryRedirects is set.
 // The caller owns the response body of a successful request.
 func (c *Client) getWithRetry(ctx context.Context, path string, getSessionId func() (string, error), retryRedirects bool, allowedRedirectPaths ...string) (*http.Response, error) {
+	target, _, _ := strings.Cut(path, "?")
+
 	res, err := retry.Do(ctx, c.retryConfig, func(ctx context.Context) (*http.Response, error) {
 		sessionId, err := getSessionId()
 		if err != nil {
@@ -93,10 +97,12 @@ func (c *Client) getWithRetry(ctx context.Context, path string, getSessionId fun
 		}
 
 		if err := ensureSessionActive(res); err != nil {
+			vmetrics.RecordRequest(ctx, "v1", target, outcomeOf(err))
 			return nil, fmt.Errorf("with session id %s: %w", sessionId, err)
 		}
 
 		if err := ensureNotRedirected(res, allowedRedirectPaths); err != nil {
+			vmetrics.RecordRequest(ctx, "v1", target, vmetrics.OutcomeRedirected)
 			err = fmt.Errorf("with session id %s: %w", sessionId, err)
 			if !retryRedirects {
 				err = retry.Permanent(err)
@@ -104,6 +110,7 @@ func (c *Client) getWithRetry(ctx context.Context, path string, getSessionId fun
 			return nil, err
 		}
 
+		vmetrics.RecordRequest(ctx, "v1", target, vmetrics.OutcomeOK)
 		return res, nil
 	})
 	if err != nil {
@@ -139,6 +146,15 @@ func ensureNotRedirected(res *http.Response, allowedPaths []string) error {
 	return fmt.Errorf("%w: %s was redirected to %s", ErrRedirected, first.URL.Path, final.URL.Path)
 }
 
+// outcomeOf is the vmetrics outcome of an ensureSessionActive error.
+func outcomeOf(err error) string {
+	if errors.Is(err, ErrInvalidToken) {
+		return vmetrics.OutcomeInvalidToken
+	}
+
+	return vmetrics.OutcomeNetworkError
+}
+
 // ensureSessionActive returns ErrInvalidToken if the response is the vmedis
 // login page. It consumes the response body and, when the session is active,
 // restores it so the caller can still read it. On error, the body is closed.
@@ -160,12 +176,16 @@ func ensureSessionActive(res *http.Response) error {
 }
 
 func (c *Client) doGet(ctx context.Context, path, sessionId string) (*http.Response, error) {
+	target, _, _ := strings.Cut(path, "?")
+
+	waitStart := time.Now()
 	if err := c.limiter.Wait(ctx); err != nil {
 		return nil, retry.Permanent(fmt.Errorf("wait for rate limiter: %w", err))
 	}
+	vmetrics.RecordLimiterWait(ctx, "v1", time.Since(waitStart))
 
 	finalPath := c.BaseUrl + path
-	log.Printf("GET %s", finalPath)
+	slog.DebugContext(ctx, "Requesting vmedis", "url", finalPath)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, finalPath, nil)
 	if err != nil {
@@ -176,10 +196,12 @@ func (c *Client) doGet(ctx context.Context, path, sessionId string) (*http.Respo
 
 	res, err := c.httpClient.Do(req)
 	if err != nil {
+		vmetrics.RecordRequest(ctx, "v1", target, vmetrics.OutcomeNetworkError)
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
 
 	if err := httputil.EnsureSuccess(res); err != nil {
+		vmetrics.RecordRequest(ctx, "v1", target, vmetrics.OutcomeHTTPError)
 		res.Body.Close()
 		return nil, err
 	}

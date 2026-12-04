@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -386,18 +387,22 @@ func (s *Service) wait(ctx context.Context) error {
 
 // fail records that the attempt of row ended with err, in status.
 func (s *Service) fail(ctx context.Context, row *models.JournalEntryRequest, status string, err error) {
+	recordOutcome(ctx, status)
+
 	message := err.Error()
 	row.Status = status
 	row.Error = &message
 	row.UpdatedAt = s.now()
 
 	if saveErr := s.db.Save(context.WithoutCancel(ctx), row); saveErr != nil {
-		log.Printf("Recording journal entry request %q as %s (%s): %s", row.IdempotencyKey, status, message, saveErr)
+		slog.ErrorContext(ctx, "Recording journal entry request outcome", "idempotency_key", row.IdempotencyKey, "status", status, "message", message, "error", saveErr)
 	}
 }
 
 // succeed records that the entry of row was saved in vmedis.
 func (s *Service) succeed(ctx context.Context, row *models.JournalEntryRequest, vmedisID int, voucherNo string) {
+	recordOutcome(ctx, models.JournalEntryRequestSucceeded)
+
 	row.Status = models.JournalEntryRequestSucceeded
 	row.VmedisID = &vmedisID
 	row.VoucherNo = &voucherNo
@@ -407,7 +412,7 @@ func (s *Service) succeed(ctx context.Context, row *models.JournalEntryRequest, 
 	if err := s.db.Save(context.WithoutCancel(ctx), row); err != nil {
 		// The entry exists in vmedis. The row stays pending until it is stale,
 		// and is then found in vmedis instead of being sent again.
-		log.Printf("Recording journal entry request %q as saved in vmedis as %s (%d): %s", row.IdempotencyKey, voucherNo, vmedisID, err)
+		slog.ErrorContext(ctx, "Recording journal entry request as saved in vmedis", "idempotency_key", row.IdempotencyKey, "voucher_no", voucherNo, "vmedis_id", vmedisID, "error", err)
 	}
 }
 

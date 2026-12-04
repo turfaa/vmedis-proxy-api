@@ -28,11 +28,13 @@ func (p *Producer) ProduceUpdatedDrugsByVmedisID(ctx context.Context, messages [
 			return fmt.Errorf("failed to marshal message: %w", err)
 		}
 
-		kafkaMessages = append(kafkaMessages, kafka.Message{
+		kafkaMessage := kafka.Message{
 			Topic: VmedisIDUpdatedTopic,
 			Key:   []byte(strconv.FormatInt(message.VmedisId, 10)),
 			Value: messageJson,
-		})
+		}
+		injectTraceContext(ctx, &kafkaMessage)
+		kafkaMessages = append(kafkaMessages, kafkaMessage)
 	}
 
 	if err := p.writer.WriteMessages(ctx, kafkaMessages...); err != nil {
@@ -50,11 +52,13 @@ func (p *Producer) ProduceUpdatedDrugByVmedisCode(ctx context.Context, messages 
 			return fmt.Errorf("failed to marshal message: %w", err)
 		}
 
-		kafkaMessages = append(kafkaMessages, kafka.Message{
+		kafkaMessage := kafka.Message{
 			Topic: VmedisCodeUpdatedTopic,
 			Key:   []byte(message.VmedisCode),
 			Value: messageJson,
-		})
+		}
+		injectTraceContext(ctx, &kafkaMessage)
+		kafkaMessages = append(kafkaMessages, kafkaMessage)
 	}
 
 	if err := p.writer.WriteMessages(ctx, kafkaMessages...); err != nil {

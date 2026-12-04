@@ -15,6 +15,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/auth"
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/journal"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/procurement"
 	"github.com/turfaa/vmedis-proxy-api/purchaseorder"
 	"github.com/turfaa/vmedis-proxy-api/rejecteddrug"
@@ -69,7 +70,7 @@ func Run(config Config) {
 
 	httpServer := http.Server{
 		Addr:    ":8080",
-		Handler: engine,
+		Handler: telemetry.HTTPHandler(engine),
 	}
 
 	serverError := make(chan error, 1)
