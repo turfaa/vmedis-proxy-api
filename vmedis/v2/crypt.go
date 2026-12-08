@@ -7,8 +7,13 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
+// Crypt encrypts and decrypts like vmedis' JavaScript: a repeating-key XOR of
+// the JSON's UTF-16 code units, not of its UTF-8 bytes. The two only differ
+// after a non-ASCII character, which is one or two code units but more bytes.
 type Crypt struct {
 	Key string
 }
@@ -17,7 +22,7 @@ func NewCrypt(key string) *Crypt {
 	return &Crypt{Key: key}
 }
 
-// EncryptToUnicode encrypts any value using Crypt.Encrypt, then encodes each byte of the encrypted output
+// EncryptToUnicode encrypts any value using Crypt.Encrypt, then encodes each UTF-16 code unit of the encrypted output
 // as its corresponding "\uXXXX" Unicode hexadecimal escape sequence.
 func (c *Crypt) EncryptToUnicode(s any) (string, error) {
 	encrypted, err := c.Encrypt(s)
@@ -26,17 +31,17 @@ func (c *Crypt) EncryptToUnicode(s any) (string, error) {
 	}
 
 	escaped := ""
-	for _, b := range encrypted {
-		escaped += fmt.Sprintf("\\u%04X", b)
+	for _, unit := range utf16.Encode([]rune(string(encrypted))) {
+		escaped += fmt.Sprintf("\\u%04X", unit)
 	}
 
 	return escaped, nil
 }
 
-// DecryptFromUnicode takes a string containing encrypted bytes in "\uXXXX" (or "\xHH") unicode/hexadecimal escapes
-// (optionally mixed with normal characters), decodes them into encrypted bytes, and then decrypts those bytes into vPtr.
+// DecryptFromUnicode takes a string containing encrypted UTF-16 code units in "\uXXXX" (or "\xHH") unicode/hexadecimal escapes
+// (optionally mixed with normal characters), decodes them, and then decrypts them into vPtr.
 func (c *Crypt) DecryptFromUnicode(escaped string, vPtr any) error {
-	var bytes []byte
+	var units []uint16
 
 	for i := 0; i < len(escaped); {
 		// Try to match \uXXXX format
@@ -46,7 +51,7 @@ func (c *Crypt) DecryptFromUnicode(escaped string, vPtr any) error {
 			if err != nil {
 				return fmt.Errorf("parse \\uXXXX at position %d: %w", i, err)
 			}
-			bytes = append(bytes, byte(v&0xFF))
+			units = append(units, uint16(v))
 			i += 6
 		} else if i+3 < len(escaped) && escaped[i] == '\\' && (escaped[i+1] == 'x' || escaped[i+1] == 'X') {
 			// Try to match \xHH format
@@ -55,18 +60,19 @@ func (c *Crypt) DecryptFromUnicode(escaped string, vPtr any) error {
 			if err != nil {
 				return fmt.Errorf("parse \\xHH at position %d: %w", i, err)
 			}
-			bytes = append(bytes, byte(v))
+			units = append(units, uint16(v))
 			i += 4
 		} else {
-			// If not escaped, treat as a normal character byte.
-			bytes = append(bytes, escaped[i])
-			i++
+			// If not escaped, treat as a normal character.
+			r, size := utf8.DecodeRuneInString(escaped[i:])
+			units = utf16.AppendRune(units, r)
+			i += size
 		}
 	}
 
-	err := c.Decrypt(bytes, vPtr)
+	err := c.Decrypt([]byte(string(utf16.Decode(units))), vPtr)
 	if err != nil {
-		return fmt.Errorf("decrypt bytes to %T: %w", vPtr, err)
+		return fmt.Errorf("decrypt code units to %T: %w", vPtr, err)
 	}
 
 	return nil
@@ -130,15 +136,7 @@ func (c *Crypt) Encrypt(v any) ([]byte, error) {
 		return nil, fmt.Errorf("marshal to JSON: %w", err)
 	}
 
-	plainStr := string(plainBytes)
-	key := c.repeatKey(len(plainStr))
-	out := make([]byte, len(plainStr))
-
-	for i := 0; i < len(plainStr); i++ {
-		out[i] = plainStr[i] ^ key[i]
-	}
-
-	return out, nil
+	return c.xor(plainBytes), nil
 }
 
 // Decrypt takes an "encrypted" byte slice and unmarshals the decrypted JSON into vPtr.
@@ -155,13 +153,7 @@ func (c *Crypt) Decrypt(data []byte, vPtr any) error {
 		return nil
 	}
 
-	cipherStr := string(data)
-	key := c.repeatKey(len(cipherStr))
-	decrypted := make([]byte, len(cipherStr))
-
-	for i := 0; i < len(cipherStr); i++ {
-		decrypted[i] = cipherStr[i] ^ key[i]
-	}
+	decrypted := c.xor(data)
 
 	if err := json.Unmarshal(decrypted, vPtr); err != nil {
 		log.Printf("failed to unmarshal to %T: %s", vPtr, string(decrypted))
@@ -171,15 +163,14 @@ func (c *Crypt) Decrypt(data []byte, vPtr any) error {
 	return nil
 }
 
-// repeatKey repeats the key to match the desired length, similar to JS .repeat() and .slice().
-func (c *Crypt) repeatKey(length int) []byte {
-	repeatCount := length / len(c.Key)
-	if length%len(c.Key) != 0 {
-		repeatCount++
+// xor XORs each UTF-16 code unit of the UTF-8 encoded data with the repeated
+// key, and returns the result encoded in UTF-8. The key is ASCII, so it only
+// changes a code unit's low 7 bits, and surrogate pairs stay valid.
+func (c *Crypt) xor(data []byte) []byte {
+	units := utf16.Encode([]rune(string(data)))
+	for i := range units {
+		units[i] ^= uint16(c.Key[i%len(c.Key)])
 	}
-	repeated := ""
-	for i := 0; i < repeatCount; i++ {
-		repeated += c.Key
-	}
-	return []byte(repeated[:length])
+
+	return []byte(string(utf16.Decode(units)))
 }
