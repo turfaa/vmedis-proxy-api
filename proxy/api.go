@@ -49,6 +49,11 @@ type ApiServer struct {
 // GinEngine returns the gin engine of the proxy api server.
 func (s *ApiServer) GinEngine() *gin.Engine {
 	r := gin.New()
+
+	// Registered before any middleware, so probes are not logged, compressed
+	// or looked up as a user. Gin binds middleware at registration time.
+	r.GET(HealthPath, handleHealth)
+
 	r.Use(telemetry.GinMiddleware(), telemetry.GinRecovery())
 
 	r.Use(gzip.Gzip(gzip.DefaultCompression))
@@ -64,6 +69,15 @@ func (s *ApiServer) GinEngine() *gin.Engine {
 
 	s.SetupRoute(&r.RouterGroup)
 	return r
+}
+
+// HealthPath answers 200 while the process is serving. It is the
+// Kubernetes readiness probe, so it checks no dependency: a database outage
+// shows up through alerts, not by taking every pod out of the Service.
+const HealthPath = "/health"
+
+func handleHealth(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 // SetupRoute sets up the routes of the proxy api server.

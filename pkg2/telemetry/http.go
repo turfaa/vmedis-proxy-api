@@ -22,11 +22,12 @@ const TraceIDHeader = "X-Trace-Id"
 
 // HTTPHandler wraps the server handler with OpenTelemetry: a server span per
 // request, continuing the caller's trace, and the http.server.* metrics.
-// Use GinMiddleware inside it to name spans and metrics by route.
+// Use GinMiddleware inside it to name spans and metrics by route. The docs
+// and the /health probe are neither traced nor measured.
 func HTTPHandler(h http.Handler) http.Handler {
 	return otelhttp.NewHandler(h, "http.server",
 		otelhttp.WithFilter(func(r *http.Request) bool {
-			return !strings.HasPrefix(r.URL.Path, "/docs")
+			return r.URL.Path != "/health" && !strings.HasPrefix(r.URL.Path, "/docs")
 		}),
 	)
 }
