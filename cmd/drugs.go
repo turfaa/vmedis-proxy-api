@@ -23,7 +23,6 @@ var drugsCommands = []commandWithInit{
 					getRedisClient(),
 					getDatabase(),
 					getVmedisV2Client(),
-					getKafkaWriter(),
 				)
 			},
 		},
@@ -32,7 +31,7 @@ var drugsCommands = []commandWithInit{
 	{
 		command: &cobra.Command{
 			Use:   "run-updated-drugs-consumer",
-			Short: "Run updated drugs consumer",
+			Short: "Work through the drug refresh queue",
 			Run: func(cmd *cobra.Command, args []string) {
 				drug.RunUpdatedDrugsConsumer(
 					cmd.Context(),
@@ -40,8 +39,7 @@ var drugsCommands = []commandWithInit{
 						DB:           getDatabase(),
 						RedisClient:  getRedisClient(),
 						VmedisClient: getVmedisV2Client(),
-						KafkaWriter:  getKafkaWriter(),
-						Brokers:      viper.GetStringSlice("kafka_brokers"),
+						PostgresDSN:  viper.GetString("postgres_dsn"),
 						Concurrency:  viper.GetInt("consumer_concurrency"),
 					})
 			},

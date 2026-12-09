@@ -26,7 +26,7 @@ var salesCommands = []commandWithInit{
 					getDatabase(),
 					getVmedisV2Client(),
 					getDrugService(),
-					getDrugProducer(),
+					getDrugRefreshQueue(),
 				)
 			},
 		},
@@ -48,7 +48,7 @@ var salesCommands = []commandWithInit{
 					getDatabase(),
 					getVmedisV2Client(),
 					getDrugService(),
-					getDrugProducer(),
+					getDrugRefreshQueue(),
 				)
 			},
 		},
@@ -66,7 +66,7 @@ var salesCommands = []commandWithInit{
 					getDatabase(),
 					getVmedisV2Client(),
 					getDrugService(),
-					getDrugProducer(),
+					getDrugRefreshQueue(),
 				)
 			},
 		},

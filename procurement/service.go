@@ -13,7 +13,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/drug"
-	"github.com/turfaa/vmedis-proxy-api/kafkapb"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
@@ -26,7 +25,7 @@ type Service struct {
 	db              *Database
 	redisDB         *RedisDatabase
 	vmedisV2        *vmedisv2.Client
-	drugProducer    UpdatedDrugProducer
+	drugQueue       DrugRefreshQueue
 	drugUnitsGetter DrugUnitsGetter
 }
 
@@ -82,21 +81,21 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 
 	telemetry.Printf(ctx, "Dumped %d procurements from vmedis to DB", len(procurements))
 
-	var updatedDrugs []*kafkapb.UpdatedDrugByVmedisCode
+	var refreshes []drug.RefreshByVmedisCode
 	for _, p := range procurements {
 		for _, pu := range p.ProcurementUnits {
-			updatedDrugs = append(updatedDrugs, &kafkapb.UpdatedDrugByVmedisCode{
+			refreshes = append(refreshes, drug.RefreshByVmedisCode{
 				RequestKey: fmt.Sprintf("procurement:%s:%s", p.InvoiceNumber, pu.DrugCode),
 				VmedisCode: pu.DrugCode,
 			})
 		}
 	}
 
-	if err := s.drugProducer.ProduceUpdatedDrugByVmedisCode(ctx, updatedDrugs); err != nil {
-		return fmt.Errorf("produce updated drug by vmedis code: %w", err)
+	if err := s.drugQueue.EnqueueRefreshByVmedisCode(ctx, refreshes); err != nil {
+		return fmt.Errorf("enqueue drug refreshes: %w", err)
 	}
 
-	telemetry.Printf(ctx, "Produced %d updated drugs by vmedis code", len(updatedDrugs))
+	telemetry.Printf(ctx, "Enqueued %d drug refreshes", len(refreshes))
 
 	return nil
 }
@@ -361,14 +360,14 @@ func NewService(
 	db *gorm.DB,
 	redisClient redis.UniversalClient,
 	vmedisV2Client *vmedisv2.Client,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 	drugUnitsGetter DrugUnitsGetter,
 ) *Service {
 	return &Service{
 		db:              NewDatabase(db),
 		redisDB:         NewRedisDatabase(redisClient),
 		vmedisV2:        vmedisV2Client,
-		drugProducer:    drugProducer,
+		drugQueue:       drugQueue,
 		drugUnitsGetter: drugUnitsGetter,
 	}
 }

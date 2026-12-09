@@ -10,17 +10,17 @@ import (
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
-	"github.com/turfaa/vmedis-proxy-api/kafkapb"
+	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
 type Service struct {
-	db           *Database
-	vmedis       *vmedisv2.Client
-	drugsGetter  DrugsGetter
-	drugProducer UpdatedDrugProducer
+	db          *Database
+	vmedis      *vmedisv2.Client
+	drugsGetter DrugsGetter
+	drugQueue   DrugRefreshQueue
 }
 
 func (s *Service) GetSalesBetweenTime(ctx context.Context, from time.Time, to time.Time) ([]Sale, error) {
@@ -191,23 +191,23 @@ func (s *Service) dumpSalesToDB(ctx context.Context, vmedisSales []vmedisv2.Sale
 		batchNum++
 	}
 
-	telemetry.Printf(ctx, "Dumped sales from Vmedis to DB, producing updated drug messages")
+	telemetry.Printf(ctx, "Dumped sales from Vmedis to DB, enqueueing drug refreshes")
 
-	messages := make([]*kafkapb.UpdatedDrugByVmedisCode, 0, len(vmedisSales))
+	refreshes := make([]drug.RefreshByVmedisCode, 0, len(vmedisSales))
 	for _, sale := range vmedisSales {
 		for _, saleUnit := range sale.SaleUnits {
-			messages = append(messages, &kafkapb.UpdatedDrugByVmedisCode{
+			refreshes = append(refreshes, drug.RefreshByVmedisCode{
 				RequestKey: fmt.Sprintf("sale:%s:%s", sale.InvoiceNumber, saleUnit.DrugCode),
 				VmedisCode: saleUnit.DrugCode,
 			})
 		}
 	}
 
-	if err := s.drugProducer.ProduceUpdatedDrugByVmedisCode(ctx, messages); err != nil {
-		return fmt.Errorf("produce updated drug messages: %w", err)
+	if err := s.drugQueue.EnqueueRefreshByVmedisCode(ctx, refreshes); err != nil {
+		return fmt.Errorf("enqueue drug refreshes: %w", err)
 	}
 
-	telemetry.Printf(ctx, "Produced updated drug messages, finished dumping sales from Vmedis to DB")
+	telemetry.Printf(ctx, "Enqueued drug refreshes, finished dumping sales from Vmedis to DB")
 
 	return nil
 }
@@ -341,12 +341,12 @@ func NewService(
 	db *gorm.DB,
 	vmedisClient *vmedisv2.Client,
 	drugsGetter DrugsGetter,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 ) *Service {
 	return &Service{
-		db:           NewDatabase(db),
-		vmedis:       vmedisClient,
-		drugsGetter:  drugsGetter,
-		drugProducer: drugProducer,
+		db:          NewDatabase(db),
+		vmedis:      vmedisClient,
+		drugsGetter: drugsGetter,
+		drugQueue:   drugQueue,
 	}
 }

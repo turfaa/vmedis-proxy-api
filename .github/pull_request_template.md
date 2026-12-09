@@ -38,5 +38,5 @@ Name every model if more than one was used. Write "None" if written entirely by 
 - **Database**: new models registered in `database/db.go` for `AutoMigrate`; note any column or constraint change and how existing rows behave.
 - **Dependencies**: new services or handlers wired in `cmd/dependencies.go`.
 - **Scraping**: parser changes tied to a Vmedis HTML/API layout change — say which page or gateway call.
-- **Consumers**: Kafka topic or message shape changes, and whether producer and consumer can be deployed independently.
+- **Consumers**: `drug_refresh_jobs` queue changes (columns, key kinds, retry rules), and whether enqueuers and the consumer can be deployed independently.
 - **Frontend**: paired `apotek-dashboard` change — link the PR.

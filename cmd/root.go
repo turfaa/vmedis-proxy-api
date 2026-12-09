@@ -33,8 +33,8 @@ func Execute() {
 	}
 
 	// Every run of a one-shot command (a cron job) is one trace, so its calls
-	// to vmedis, the database and kafka, and all its logs, can be seen
-	// together. Long-running commands trace each request or message instead.
+	// to vmedis and the database, and all its logs, can be seen together.
+	// Long-running commands trace each request or job instead.
 	ctx := context.Background()
 	var span trace.Span
 	if !longRunning {
@@ -131,7 +131,6 @@ func initAppCommand(command *cobra.Command) {
 	command.Flags().String("redis-db", "0", "redis db")
 	command.Flags().Bool("redis-sentinel-mode", false, "redis sentinel mode")
 	command.Flags().String("redis-sentinel-master-name", "", "redis sentinel master name")
-	command.Flags().StringSlice("kafka-brokers", nil, "kafka brokers")
 	command.Flags().String("email.smtp-address", "", "smtp address")
 	command.Flags().String("email.smtp-username", "", "smtp username")
 	command.Flags().String("email.smtp-password", "", "smtp password")
@@ -153,7 +152,6 @@ func initAppCommand(command *cobra.Command) {
 	viper.BindPFlag("redis_db", command.Flags().Lookup("redis-db"))
 	viper.BindPFlag("redis_sentinel_mode", command.Flags().Lookup("redis-sentinel-mode"))
 	viper.BindPFlag("redis_sentinel_master_name", command.Flags().Lookup("redis-sentinel-master-name"))
-	viper.BindPFlag("kafka_brokers", command.Flags().Lookup("kafka-brokers"))
 	viper.BindPFlag("email.smtp_address", command.Flags().Lookup("email.smtp-address"))
 	viper.BindPFlag("email.smtp_username", command.Flags().Lookup("email.smtp-username"))
 	viper.BindPFlag("email.smtp_password", command.Flags().Lookup("email.smtp-password"))

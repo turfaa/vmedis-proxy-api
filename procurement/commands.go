@@ -18,10 +18,10 @@ func DumpProcurementsBetweenDatesFromVmedisToDB(
 	db *gorm.DB,
 	redisClient redis.UniversalClient,
 	vmedisV2Client *vmedisv2.Client,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 	drugUnitsGetter DrugUnitsGetter,
 ) {
-	service := NewService(db, redisClient, vmedisV2Client, drugProducer, drugUnitsGetter)
+	service := NewService(db, redisClient, vmedisV2Client, drugQueue, drugUnitsGetter)
 
 	if err := service.DumpProcurementsBetweenDatesFromVmedisToDB(ctx, startDate, endDate); err != nil {
 		log.Fatalf("DumpProcurementsBetweenDatesFromVmedisToDB: %s", err)
@@ -35,10 +35,10 @@ func ReconcileProcurementsBetweenDatesWithVmedis(
 	db *gorm.DB,
 	redisClient redis.UniversalClient,
 	vmedisV2Client *vmedisv2.Client,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 	drugUnitsGetter DrugUnitsGetter,
 ) {
-	service := NewService(db, redisClient, vmedisV2Client, drugProducer, drugUnitsGetter)
+	service := NewService(db, redisClient, vmedisV2Client, drugQueue, drugUnitsGetter)
 
 	if err := service.ReconcileProcurementsBetweenDatesWithVmedis(ctx, startDate, endDate); err != nil {
 		log.Fatalf("ReconcileProcurementsBetweenDatesWithVmedis: %s", err)
@@ -50,10 +50,10 @@ func DumpProcurementRecommendations(
 	db *gorm.DB,
 	redisClient redis.UniversalClient,
 	vmedisV2Client *vmedisv2.Client,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 	drugUnitsGetter DrugUnitsGetter,
 ) {
-	service := NewService(db, redisClient, vmedisV2Client, drugProducer, drugUnitsGetter)
+	service := NewService(db, redisClient, vmedisV2Client, drugQueue, drugUnitsGetter)
 
 	if err := service.DumpRecommendationsFromVmedisToRedis(ctx); err != nil {
 		log.Fatalf("DumpProcurementsBetweenDatesFromVmedisToDB: %s", err)

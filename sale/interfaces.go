@@ -4,13 +4,13 @@ import (
 	"context"
 
 	"github.com/turfaa/vmedis-proxy-api/drug"
-	"github.com/turfaa/vmedis-proxy-api/kafkapb"
 )
 
 type DrugsGetter interface {
 	GetDrugsByVmedisCodes(ctx context.Context, vmedisCodes []string) ([]drug.Drug, error)
 }
 
-type UpdatedDrugProducer interface {
-	ProduceUpdatedDrugByVmedisCode(ctx context.Context, messages []*kafkapb.UpdatedDrugByVmedisCode) error
+// DrugRefreshQueue enqueues refreshes of the drugs a dump saw change.
+type DrugRefreshQueue interface {
+	EnqueueRefreshByVmedisCode(ctx context.Context, requests []drug.RefreshByVmedisCode) error
 }
