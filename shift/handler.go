@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 
 	"github.com/turfaa/vmedis-proxy-api/cui"
 	"github.com/turfaa/vmedis-proxy-api/money"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 	"github.com/turfaa/vmedis-proxy-api/shift/templates"
@@ -35,7 +37,7 @@ func (h *ApiHandler) GetShiftByVmedisID(c *gin.Context) {
 
 	shift, err := h.service.GetShiftByVmedisID(c.Request.Context(), vmedisID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to get shift by vmedis id %d: %s", vmedisID, err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get shift by vmedis id %d: %w", vmedisID, err))
 		return
 	}
 
@@ -121,7 +123,7 @@ func (h *ApiHandler) GetShifts(c *gin.Context) {
 
 	shifts, err := h.service.GetShiftsBetween(c.Request.Context(), from, to)
 	if err != nil {
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to get shifts: %s", err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get shifts: %w", err))
 		return
 	}
 
@@ -157,7 +159,7 @@ func (h *ApiHandler) DumpShiftsFromVmedisToDB(c *gin.Context) {
 func (h *ApiHandler) GetShiftDumpStatus(c *gin.Context) {
 	status, err := h.service.GetShiftDumpStatus(c.Request.Context())
 	if err != nil {
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to get shift dump status: %s", err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get shift dump status: %w", err))
 		return
 	}
 
@@ -173,7 +175,7 @@ func (h *ApiHandler) ShowShift(c *gin.Context) {
 
 	shift, err := h.service.GetShiftByVmedisID(c.Request.Context(), vmedisID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to get shift by vmedis id %d: %s", vmedisID, err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get shift by vmedis id %d: %w", vmedisID, err))
 		return
 	}
 

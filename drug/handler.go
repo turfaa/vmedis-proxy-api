@@ -3,11 +3,13 @@ package drug
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
@@ -22,9 +24,7 @@ type ApiHandler struct {
 func (h *ApiHandler) GetDrugs(c *gin.Context) {
 	drugs, err := h.service.GetDrugs(c.Request.Context())
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get drugs: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get drugs: %w", err))
 		return
 	}
 
@@ -68,9 +68,7 @@ func (h *ApiHandler) GetConservativeDrugsToStockOpname(c *gin.Context) {
 
 	drugs, err := h.service.GetDrugsToStockOpname(c.Request.Context(), h.stockOpnameLookupStartTime, yesterdayUntil)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get drugs to stock opname: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get drugs to stock opname: %w", err))
 		return
 	}
 
@@ -91,9 +89,7 @@ func (h *ApiHandler) GetSalesBasedDrugsToStockOpname(c *gin.Context) {
 
 	drugs, err := h.service.GetSalesBasedDrugsToStockOpname(c.Request.Context(), h.stockOpnameLookupStartTime, yesterdayUntil)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get sales-based drugs to stock opname: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get sales-based drugs to stock opname: %w", err))
 		return
 	}
 

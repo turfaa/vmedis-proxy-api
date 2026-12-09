@@ -3,12 +3,14 @@ package token
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/turfaa/vmedis-proxy-api/cui"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
@@ -24,9 +26,7 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) GetTokens(c *gin.Context) {
 	tokens, err := h.service.GetTokens(c.Request.Context())
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get tokens: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get tokens: %w", err))
 		return
 	}
 
@@ -84,9 +84,7 @@ func (h *Handler) InsertToken(c *gin.Context) {
 	}
 
 	if err := h.service.InsertToken(c.Request.Context(), request.Token); err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to insert token: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to insert token: %w", err))
 		return
 	}
 
@@ -105,9 +103,7 @@ func (h *Handler) DeleteToken(c *gin.Context) {
 	}
 
 	if err := h.service.DeleteToken(c.Request.Context(), uint(id)); err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to delete token: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to delete token: %w", err))
 		return
 	}
 
@@ -119,9 +115,7 @@ func (h *Handler) DeleteToken(c *gin.Context) {
 func (h *Handler) DeleteExpiredTokens(c *gin.Context) {
 	deleted, err := h.service.DeleteExpiredTokens(c.Request.Context())
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to delete expired tokens: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to delete expired tokens: %w", err))
 		return
 	}
 
@@ -148,9 +142,7 @@ func (h *Handler) RefreshTokens(c *gin.Context) {
 func (h *Handler) GetRefreshStatus(c *gin.Context) {
 	status, err := h.service.GetRefreshStatus(c.Request.Context())
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get token refresh status: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get token refresh status: %w", err))
 		return
 	}
 

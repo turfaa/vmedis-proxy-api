@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 )
 
 type ApiHandler struct {
@@ -20,7 +22,7 @@ func NewApiHandler(service *Service) *ApiHandler {
 func (h *ApiHandler) GetSuppliers(c *gin.Context) {
 	suppliers, err := h.service.GetSuppliers(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to get suppliers: %s", err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get suppliers: %w", err))
 		return
 	}
 
@@ -36,7 +38,7 @@ func (h *ApiHandler) DumpSuppliers(c *gin.Context) {
 			return
 		}
 
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to start dumping suppliers: %s", err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to start dumping suppliers: %w", err))
 		return
 	}
 
@@ -47,7 +49,7 @@ func (h *ApiHandler) DumpSuppliers(c *gin.Context) {
 func (h *ApiHandler) GetDumpStatus(c *gin.Context) {
 	status, err := h.service.GetDumpStatus(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to get supplier dump status: %s", err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get supplier dump status: %w", err))
 		return
 	}
 

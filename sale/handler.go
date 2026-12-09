@@ -2,9 +2,11 @@ package sale
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
@@ -24,9 +26,7 @@ func (s *ApiHandler) GetSales(c *gin.Context) {
 
 	sales, err := s.service.GetSalesBetweenTime(c.Request.Context(), from, to)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": err.Error(),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, err)
 		return
 	}
 
@@ -44,9 +44,7 @@ func (s *ApiHandler) GetSoldDrugs(c *gin.Context) {
 
 	soldDrugs, err := s.service.GetSoldDrugsBetweenTime(c.Request.Context(), from, to)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": err.Error(),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, err)
 		return
 	}
 
@@ -64,9 +62,7 @@ func (s *ApiHandler) GetSalesStatistics(c *gin.Context) {
 
 	stats, err := s.service.GetSalesStatisticsBetweenTime(c.Request.Context(), from, to)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": err.Error(),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, err)
 		return
 	}
 
@@ -82,9 +78,8 @@ func (s *ApiHandler) GetSalesStatistics(c *gin.Context) {
 func (s *ApiHandler) GetSalesStatisticsSensors(c *gin.Context) {
 	sensors, err := s.service.GetSalesStatisticsSensors(c.Request.Context())
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": err.Error(),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, err)
+		return
 	}
 
 	c.JSON(200, sensors.ToStatisticsSensorsResponse())

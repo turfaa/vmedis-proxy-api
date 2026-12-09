@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 
 	"github.com/turfaa/vmedis-proxy-api/cui"
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/money"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 
 	"github.com/gin-gonic/gin"
@@ -25,9 +27,7 @@ func (h *ApiHandler) GetSupplierProcurementRecaps(c *gin.Context) {
 
 	recaps, err := h.service.GetSupplierProcurementRecapsBetweenTime(c.Request.Context(), from, until)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get supplier procurement recaps: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get supplier procurement recaps: %w", err))
 		return
 	}
 
@@ -102,9 +102,7 @@ func (h *ApiHandler) GetLastDrugProcurements(c *gin.Context) {
 
 	procurements, err := h.service.GetLastDrugProcurements(c.Request.Context(), request.DrugCode, limit)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get last drug procurements: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get last drug procurements: %w", err))
 		return
 	}
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -11,6 +12,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/cui"
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/money"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 )
 
 const defaultLastDrugSalesLimit = 5
@@ -38,9 +40,7 @@ func (s *ApiHandler) GetLastDrugSales(c *gin.Context) {
 
 	sales, err := s.service.GetLastDrugSales(c.Request.Context(), request.DrugCode, limit)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get last drug sales: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get last drug sales: %w", err))
 		return
 	}
 
