@@ -225,6 +225,9 @@ func (h *ApiHandler) parseID(c *gin.Context) (uint, bool) {
 }
 
 func (h *ApiHandler) writeError(c *gin.Context, message string, err error) {
+	// The request's log line and span carry it; the body alone is not logged.
+	_ = c.Error(fmt.Errorf("%s: %w", message, err))
+
 	var validationErr *ValidationError
 
 	switch {

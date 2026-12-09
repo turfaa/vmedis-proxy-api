@@ -2,8 +2,11 @@ package auth
 
 import (
 	"fmt"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 )
 
 const (
@@ -29,9 +32,7 @@ func GinMiddleware(service *Service) gin.HandlerFunc {
 
 		user, err := service.GetOrCreateUser(c.Request.Context(), email)
 		if err != nil {
-			c.JSON(500, gin.H{
-				"error": fmt.Sprintf("failed to get or create user: %s", err),
-			})
+			gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get or create user: %w", err))
 			c.Abort()
 			return
 		}

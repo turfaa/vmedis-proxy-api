@@ -3,6 +3,7 @@ package rejecteddrug
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/auth"
 	"github.com/turfaa/vmedis-proxy-api/cui"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 
@@ -45,7 +47,7 @@ func (h *ApiHandler) GetRejectedDrugs(c *gin.Context) {
 
 	rejectedDrugs, err := h.service.GetRejectedDrugs(c.Request.Context(), filters)
 	if err != nil {
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to get rejected drugs: %s", err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get rejected drugs: %w", err))
 		return
 	}
 
@@ -68,7 +70,7 @@ func (h *ApiHandler) GetRejectedDrug(c *gin.Context) {
 			return
 		}
 
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to get rejected drug %d: %s", id, err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get rejected drug %d: %w", id, err))
 		return
 	}
 
@@ -84,7 +86,7 @@ func (h *ApiHandler) CreateRejectedDrug(c *gin.Context) {
 
 	rejectedDrug, err := h.service.CreateRejectedDrug(c.Request.Context(), request, auth.FromGinContext(c).Email)
 	if err != nil {
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to create rejected drug: %s", err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to create rejected drug: %w", err))
 		return
 	}
 
@@ -111,7 +113,7 @@ func (h *ApiHandler) UpdateRejectedDrug(c *gin.Context) {
 			return
 		}
 
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to update rejected drug %d: %s", id, err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to update rejected drug %d: %w", id, err))
 		return
 	}
 
@@ -126,7 +128,7 @@ func (h *ApiHandler) DeleteRejectedDrug(c *gin.Context) {
 	}
 
 	if err := h.service.DeleteRejectedDrug(c.Request.Context(), uint(id)); err != nil {
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to delete rejected drug %d: %s", id, err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to delete rejected drug %d: %w", id, err))
 		return
 	}
 
@@ -172,7 +174,7 @@ func (h *ApiHandler) GetUpdateRejectedDrugForm(c *gin.Context) {
 			return
 		}
 
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to get rejected drug %d: %s", id, err)})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get rejected drug %d: %w", id, err))
 		return
 	}
 

@@ -2,11 +2,13 @@ package drug
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/turfaa/vmedis-proxy-api/auth"
 	"github.com/turfaa/vmedis-proxy-api/money"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 
 	"github.com/gin-gonic/gin"
 )
@@ -17,9 +19,7 @@ func (h *ApiHandler) GetDrugsV2(c *gin.Context) {
 
 	drugs, err := h.service.GetDrugs(c.Request.Context())
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get drugs: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get drugs: %w", err))
 		return
 	}
 

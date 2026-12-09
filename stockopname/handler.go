@@ -3,9 +3,11 @@ package stockopname
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
@@ -25,9 +27,7 @@ func (h *ApiHandler) GetStockOpnames(c *gin.Context) {
 
 	stockOpnames, err := h.service.GetStockOpnamesBetweenTime(c.Request.Context(), from, to)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get stock opnames: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get stock opnames: %w", err))
 		return
 	}
 
@@ -45,9 +45,7 @@ func (h *ApiHandler) GetCompactedStockOpnames(c *gin.Context) {
 
 	stockOpnames, err := h.service.GetCompactedStockOpnamesBetweenTime(c.Request.Context(), from, to)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get stock opnames: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get stock opnames: %w", err))
 		return
 	}
 
@@ -65,9 +63,7 @@ func (h *ApiHandler) GetStockOpnameSummaries(c *gin.Context) {
 
 	summaries, err := h.service.GetStockOpnameSummariesBetweenTime(c.Request.Context(), from, to)
 	if err != nil {
-		c.JSON(500, gin.H{
-			"error": fmt.Sprintf("failed to get stock opname summaries: %s", err),
-		})
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get stock opname summaries: %w", err))
 		return
 	}
 
