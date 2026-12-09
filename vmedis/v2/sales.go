@@ -25,8 +25,11 @@ type Sale struct {
 	Doctor        string
 	Salesman      string
 	Payment       string
-	Total         float64
-	SaleUnits     []SaleUnit
+	// Shift is the code of the cashier shift the sale was made in, e.g.
+	// "20261209-PAGI-rodiansyah", the same code as Shift.Code.
+	Shift     string
+	Total     float64
+	SaleUnits []SaleUnit
 }
 
 // SaleUnit is one line of a sale.
@@ -181,6 +184,7 @@ type saleRow struct {
 	Doctor        *string `json:"doknama"`
 	SalesmanID    string  `json:"pjsales"`
 	Payment       string  `json:"pjjenis"`
+	Shift         *string `json:"shfkode"`
 	Total         number  `json:"grandtotal"`
 }
 
@@ -212,6 +216,7 @@ func (r saleRow) toSale(salesmen map[string]string) (Sale, error) {
 		Doctor:        strings.TrimSpace(deref(r.Doctor)),
 		Salesman:      salesman,
 		Payment:       paymentLabel(r.Payment),
+		Shift:         strings.TrimSpace(deref(r.Shift)),
 		Total:         float64(r.Total),
 	}, nil
 }

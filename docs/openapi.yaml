@@ -1112,6 +1112,115 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v2/sales/invoices:
+    get:
+      operationId: getSaleInvoices
+      tags: [Sales]
+      summary: List sale invoices
+      description: |
+        Lists the sale invoices sold in the given time range (whole days,
+        defaults to today), newest first, one page at a time. The summary
+        (Total Penjualan, Banyak Faktur, Tunai, Non-tunai), the table footer
+        and the pagination total cover every matching invoice, not only the
+        page. Filter options are the distinct values of the whole range.
+        `q` matches the invoice number, patient or doctor (partial,
+        case-insensitive), or the name (partial) or code (exact) of a drug in
+        the invoice. `stale` is true when the range includes today and the
+        last successful sales dump is more than an hour old.
+        Requires the `admin` role. Responses are cached for one minute.
+      security:
+        - EmailAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DateQuery'
+        - $ref: '#/components/parameters/FromQuery'
+        - $ref: '#/components/parameters/UntilQuery'
+        - $ref: '#/components/parameters/ToQuery'
+        - $ref: '#/components/parameters/ListSearchQuery'
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+        - name: payment
+          in: query
+          description: Payment type, e.g. `TUNAI`. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: shift
+          in: query
+          description: Vmedis shift code, e.g. `20261209-PAGI-rodiansyah`. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: cashier
+          in: query
+          description: Cashier username. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: salesman
+          in: query
+          description: Salesman name. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: One page of the matching invoices, with totals over all of them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FilteredList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v2/sales/invoices/{invoice_number}:
+    get:
+      operationId: getSaleInvoice
+      tags: [Sales]
+      summary: Get a sale invoice
+      description: |
+        Returns one invoice with its lines and a breakdown of its total that
+        always adds up to the invoice total. The invoice number is matched as
+        the rest of the path, so a number containing `/` works either
+        URL-encoded or as is. Requires the `admin` role. Responses are cached
+        for one minute.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: invoice_number
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The invoice.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v2/procurements/drugs/{drug_code}/last:
     get:
       operationId: getLastDrugProcurements
@@ -1178,6 +1287,115 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v2/procurements/invoices:
+    get:
+      operationId: getProcurementInvoices
+      tags: [Procurements]
+      summary: List procurement invoices
+      description: |
+        Lists the procurement invoices whose invoice date is in the given time
+        range (defaults to today), latest invoice date first, one page at a
+        time. The summary (Total Pembelian, Tunai, Hutang, Konsinyasi), the
+        table footer and the pagination total cover every matching invoice,
+        not only the page. Filter options are the distinct values of the
+        whole range. `q` matches the invoice number or supplier (partial,
+        case-insensitive), or the name (partial) or code (exact) of a drug in
+        the invoice. `stale` is true when the range includes today and the
+        last successful procurements dump is more than two hours old.
+        Requires the `admin` role. Responses are cached for one minute.
+      security:
+        - EmailAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DateQuery'
+        - $ref: '#/components/parameters/FromQuery'
+        - $ref: '#/components/parameters/UntilQuery'
+        - $ref: '#/components/parameters/ToQuery'
+        - $ref: '#/components/parameters/ListSearchQuery'
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+        - name: supplier
+          in: query
+          description: Supplier name. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: paymentType
+          in: query
+          description: "Payment type (`TUNAI`, `HUTANG` or `KONSINYASI`). Repeat to select several; omit for all."
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: account
+          in: query
+          description: Payment account. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: operator
+          in: query
+          description: Username of who input the invoice. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: One page of the matching invoices, with totals over all of them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FilteredList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v2/procurements/invoices/{invoice_number}:
+    get:
+      operationId: getProcurementInvoice
+      tags: [Procurements]
+      summary: Get a procurement invoice
+      description: |
+        Returns one invoice with its lines and a breakdown of its total that
+        always adds up to the invoice total. The invoice number is matched as
+        the rest of the path, so a number containing `/` works either
+        URL-encoded or as is. Requires the `admin` role. Responses are cached
+        for one minute.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: invoice_number
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The invoice.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1732,6 +1950,30 @@ components:
       schema:
         type: string
         format: date
+
+    ListSearchQuery:
+      name: q
+      in: query
+      description: Free-text search; see the endpoint for what it matches.
+      schema:
+        type: string
+
+    PageQuery:
+      name: page
+      in: query
+      description: The 1-based page to return. Defaults to 1.
+      schema:
+        type: integer
+        minimum: 1
+
+    PageSizeQuery:
+      name: pageSize
+      in: query
+      description: The number of rows per page, 1 to 200. Defaults to 50.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
 
     FromQuery:
       name: from
@@ -2899,6 +3141,14 @@ components:
             numeric columns. Omitted when the table has no summary.
           items:
             type: string
+        align:
+          type: array
+          description: |
+            The alignment of each column, by index. Omitted when every column
+            is left-aligned.
+          items:
+            type: string
+            enum: [left, right]
 
     TableRow:
       type: object
@@ -2954,6 +3204,108 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Option'
+
+    FilteredList:
+      type: object
+      description: |
+        One page of a searchable, filterable list, with figures computed over
+        every matching record, not only the page.
+      properties:
+        summary:
+          type: array
+          items:
+            $ref: '#/components/schemas/Stat'
+        table:
+          $ref: '#/components/schemas/Table'
+        filters:
+          type: array
+          items:
+            $ref: '#/components/schemas/Filter'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+        lastUpdatedAt:
+          type: string
+          format: date-time
+          description: When the data was last dumped from Vmedis. Omitted when unknown.
+        stale:
+          type: boolean
+          description: |
+            True when the list covers today and the last dump is older than
+            expected, so recent records may be missing.
+
+    Stat:
+      type: object
+      description: A single figure shown as a card.
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        sub:
+          type: string
+          description: A short line under the value. Omitted when empty.
+
+    Filter:
+      type: object
+      description: |
+        A multi-select filter. `id` is the query parameter its selected values
+        are sent in, once per value.
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/Option'
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+          description: The number of matching records across all pages.
+
+    Record:
+      type: object
+      description: |
+        The detail of one record, e.g. an invoice: header values, its lines,
+        and a breakdown of its total.
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        date:
+          type: string
+          format: date
+          description: The record's date, e.g. to link to other pages.
+        meta:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabeledValue'
+        items:
+          $ref: '#/components/schemas/Table'
+        totals:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabeledValue'
+
+    LabeledValue:
+      type: object
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        emphasis:
+          type: boolean
+          description: Marks the value to stand out, e.g. a grand total.
 
     Option:
       type: object

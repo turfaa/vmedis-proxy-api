@@ -173,6 +173,7 @@ func (d *Database) UpsertVmedisSales(ctx context.Context, vmedisSales []vmedisv2
 					"doctor",
 					"salesman",
 					"payment",
+					"shift",
 					"total",
 				}),
 			}).

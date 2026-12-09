@@ -3,6 +3,7 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/sale"
 )
 
@@ -28,6 +29,8 @@ var salesCommands = []commandWithInit{
 					getDrugService(),
 					getDrugRefreshQueue(),
 				)
+
+				markDumpSuccess(cmd.Context(), dumpstatus.Sales)
 			},
 		},
 		init: func(cmd *cobra.Command) {

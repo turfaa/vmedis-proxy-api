@@ -41,8 +41,8 @@ const (
 	testSalesmenResponse = `[{"nama_lengkap":"Yola Alianingsih","user_id":"57603"}]`
 
 	testSalesResponse = `[
-		{"pjid":638892,"pjtanggal":"2026-11-11T06:22:28.000Z","username":"rodiansyah","pjnofaktur":"PJ2611110001","pasnama":null,"doknama":null,"pjsales":"57603","pjjenis":"tunai","grandtotal":29000,"total":29000},
-		{"pjid":638893,"pjtanggal":"2026-11-11T18:05:52.000Z","username":"naisila","pjnofaktur":"PJ2611110002","pasnama":"Budi ","doknama":"dr. Ani ","pjsales":"","pjjenis":"platform","grandtotal":"1500.50","total":1500.5}
+		{"pjid":638892,"pjtanggal":"2026-11-11T06:22:28.000Z","username":"rodiansyah","pjnofaktur":"PJ2611110001","pasnama":null,"doknama":null,"pjsales":"57603","pjjenis":"tunai","shfkode":"20261111-PAGI-rodiansyah","grandtotal":29000,"total":29000},
+		{"pjid":638893,"pjtanggal":"2026-11-11T18:05:52.000Z","username":"naisila","pjnofaktur":"PJ2611110002","pasnama":"Budi ","doknama":"dr. Ani ","pjsales":"","pjjenis":"platform","shfkode":null,"grandtotal":"1500.50","total":1500.5}
 	]`
 
 	testSaleUnitsResponse = `[
@@ -79,6 +79,7 @@ func TestGetAllSalesBetweenDates(t *testing.T) {
 			InvoiceNumber: "PJ2611110001",
 			Salesman:      "Yola Alianingsih",
 			Payment:       "TUNAI",
+			Shift:         "20261111-PAGI-rodiansyah",
 			Total:         29000,
 			SaleUnits: []SaleUnit{
 				{IDInSale: 1, DrugName: "RACIKAN", Unit: "Strip"},

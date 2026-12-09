@@ -25,8 +25,11 @@ type Sale struct {
 	Doctor        string `gorm:"index"`
 	Salesman      string `gorm:"index"`
 	Payment       string `gorm:"index"`
-	Total         float64
-	SaleUnits     []SaleUnit `gorm:"foreignKey:InvoiceNumber;references:InvoiceNumber"`
+	// Shift is the code of the cashier shift Vmedis recorded the sale in,
+	// e.g. "20261209-PAGI-rodiansyah". Empty when Vmedis has none.
+	Shift     string `gorm:"index"`
+	Total     float64
+	SaleUnits []SaleUnit `gorm:"foreignKey:InvoiceNumber;references:InvoiceNumber"`
 }
 
 // SaleUnit represents one unit of a drug in a sale.

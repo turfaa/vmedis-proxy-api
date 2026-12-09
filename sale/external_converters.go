@@ -16,6 +16,7 @@ func VmedisSaleToDBSale(sale vmedisv2.Sale) models.Sale {
 		Doctor:        sale.Doctor,
 		Salesman:      sale.Salesman,
 		Payment:       sale.Payment,
+		Shift:         sale.Shift,
 		Total:         sale.Total,
 		SaleUnits: slices2.Map(sale.SaleUnits, func(saleUnit vmedisv2.SaleUnit) models.SaleUnit {
 			su := VmedisSaleUnitToDBSaleUnit(saleUnit)

@@ -64,6 +64,7 @@ func (d *Database) UpsertVmedisProcurements(ctx context.Context, procurements []
 					"supplier",
 					"warehouse",
 					"payment_type",
+					"payment_account",
 					"operator",
 					"cash_discount_percentage",
 					"discount_percentage",

@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/turfaa/vmedis-proxy-api/drug"
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/procurement"
 )
 
@@ -30,6 +31,8 @@ var procurementsCommands = []commandWithInit{
 					getDrugRefreshQueue(),
 					drug.NewDatabase(getDatabase()),
 				)
+
+				markDumpSuccess(cmd.Context(), dumpstatus.Procurements)
 			},
 		},
 		init: func(cmd *cobra.Command) {

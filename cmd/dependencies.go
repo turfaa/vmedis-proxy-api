@@ -19,6 +19,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/database"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
 	"github.com/turfaa/vmedis-proxy-api/drug"
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/journal"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/email2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
@@ -393,7 +394,7 @@ func getSaleHandler() *sale.ApiHandler {
 		return val
 	}
 
-	newHandler := sale.NewApiHandler(getSaleService())
+	newHandler := sale.NewApiHandler(getSaleService()).WithLastDumps(getDumpStatusStore())
 
 	if !saleHandler.CompareAndSwap(nil, newHandler) {
 		return saleHandler.Load()
@@ -407,7 +408,7 @@ func getProcurementHandler() *procurement.ApiHandler {
 		return val
 	}
 
-	newHandler := procurement.NewApiHandler(getProcurementService())
+	newHandler := procurement.NewApiHandler(getProcurementService()).WithLastDumps(getDumpStatusStore())
 
 	if !procurementHandler.CompareAndSwap(nil, newHandler) {
 		return procurementHandler.Load()
@@ -656,4 +657,16 @@ func getJournalHandler() *journal.ApiHandler {
 	}
 
 	return newHandler
+}
+
+func getDumpStatusStore() *dumpstatus.Store {
+	return dumpstatus.NewStore(getRedisClient())
+}
+
+// markDumpSuccess records that a dump succeeded now. A failure is only
+// logged: the data was dumped, only its freshness is unknown.
+func markDumpSuccess(ctx context.Context, dump dumpstatus.Dump) {
+	if err := getDumpStatusStore().MarkSuccess(ctx, dump, time.Now()); err != nil {
+		telemetry.Printf(ctx, "Failed to record the %s dump success: %s", dump, err)
+	}
 }

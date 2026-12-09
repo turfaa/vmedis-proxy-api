@@ -285,6 +285,22 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				cacheByRequestURI(store, time.Minute),
 				s.saleHandler.GetLastDrugSales,
 			)
+
+			// The invoice number is a catch-all, so numbers with a slash
+			// (common in supplier invoices) still route.
+			sales.GET(
+				"/invoices",
+				auth.AllowedRoles(auth.RoleAdmin),
+				cacheByRequestURI(store, time.Minute),
+				s.saleHandler.GetInvoices,
+			)
+
+			sales.GET(
+				"/invoices/*invoice_number",
+				auth.AllowedRoles(auth.RoleAdmin),
+				cacheByRequestURI(store, time.Minute),
+				s.saleHandler.GetInvoice,
+			)
 		}
 
 		procurements := v2.Group("/procurements")
@@ -301,6 +317,20 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				auth.AllowedRoles(auth.RoleAdmin, auth.RoleStaff),
 				cacheByRequestURI(store, time.Minute),
 				s.procurementHandler.GetSupplierProcurementRecaps,
+			)
+
+			procurements.GET(
+				"/invoices",
+				auth.AllowedRoles(auth.RoleAdmin),
+				cacheByRequestURI(store, time.Minute),
+				s.procurementHandler.GetInvoices,
+			)
+
+			procurements.GET(
+				"/invoices/*invoice_number",
+				auth.AllowedRoles(auth.RoleAdmin),
+				cacheByRequestURI(store, time.Minute),
+				s.procurementHandler.GetInvoice,
 			)
 		}
 

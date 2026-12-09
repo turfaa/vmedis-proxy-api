@@ -1,0 +1,356 @@
+package sale
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"github.com/turfaa/vmedis-proxy-api/cui"
+	"github.com/turfaa/vmedis-proxy-api/database/models"
+	"github.com/turfaa/vmedis-proxy-api/drug"
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
+	"github.com/turfaa/vmedis-proxy-api/money"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/listquery"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
+)
+
+// cashPayment is the payment type of cash sales; every other type is
+// non-cash (QRIS, debit, online platforms, ...).
+const cashPayment = "TUNAI"
+
+// salesStaleAfter is how old the last sales dump may be before a list that
+// covers today is flagged as possibly incomplete. The dump runs every 15
+// minutes.
+const salesStaleAfter = time.Hour
+
+// emptyValue is shown in place of a missing value.
+const emptyValue = "—"
+
+// GetInvoices lists the sale invoices sold in a time range, filtered, one
+// page at a time, with totals over every invoice that matches.
+func (h *ApiHandler) GetInvoices(c *gin.Context) {
+	from, until, err := time2.GetTimeRangeFromQuery(c)
+	if err != nil {
+		c.JSON(400, gin.H{"error": fmt.Sprintf("invalid request: %s", err)})
+		return
+	}
+
+	query, err := listquery.Parse(c)
+	if err != nil {
+		c.JSON(400, gin.H{"error": fmt.Sprintf("invalid request: %s", err)})
+		return
+	}
+
+	filter := InvoiceFilter{
+		From:     from,
+		Until:    until,
+		Search:   query.Search,
+		Payments: listquery.Values(c, "payment"),
+		Shifts:   listquery.Values(c, "shift"),
+		Cashiers: listquery.Values(c, "cashier"),
+		Salesmen: listquery.Values(c, "salesman"),
+	}
+
+	ctx := c.Request.Context()
+	db := h.service.db
+
+	summaries, err := db.GetInvoiceSummary(ctx, filter)
+	if err != nil {
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get sale invoice summary: %w", err))
+		return
+	}
+
+	rows, err := db.GetInvoiceRows(ctx, filter, query.Offset(), query.PageSize)
+	if err != nil {
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get sale invoices: %w", err))
+		return
+	}
+
+	options, err := db.GetInvoiceFilterOptions(ctx, from, until)
+	if err != nil {
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get sale invoice filters: %w", err))
+		return
+	}
+
+	totals := sumPaymentSummaries(summaries)
+	lastUpdatedAt, stale := h.lastDumps.Freshness(ctx, dumpstatus.Sales, until, salesStaleAfter)
+
+	c.JSON(200, cui.FilteredList{
+		Summary: invoiceSummaryStats(totals),
+		Table:   invoiceRowsTable(rows, totals),
+		Filters: invoiceFilters(options),
+		Pagination: cui.Pagination{
+			Page:     query.Page,
+			PageSize: query.PageSize,
+			Total:    totals.count,
+		},
+		LastUpdatedAt: lastUpdatedAt,
+		Stale:         stale,
+	})
+}
+
+// GetInvoice returns one sale invoice with its lines and total breakdown.
+func (h *ApiHandler) GetInvoice(c *gin.Context) {
+	invoiceNumber := strings.TrimPrefix(c.Param("invoice_number"), "/")
+	if invoiceNumber == "" {
+		c.JSON(404, gin.H{"error": "invoice not found"})
+		return
+	}
+
+	sale, err := h.service.db.GetInvoice(c.Request.Context(), invoiceNumber)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(404, gin.H{"error": "invoice not found"})
+			return
+		}
+
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get sale invoice: %w", err))
+		return
+	}
+
+	c.JSON(200, invoiceRecord(sale))
+}
+
+type invoiceTotals struct {
+	count     int64
+	total     float64
+	cashCount int64
+	cash      float64
+}
+
+func sumPaymentSummaries(summaries []PaymentSummary) invoiceTotals {
+	var totals invoiceTotals
+	for _, s := range summaries {
+		totals.count += s.InvoiceCount
+		totals.total += s.Total
+
+		if strings.EqualFold(s.Payment, cashPayment) {
+			totals.cashCount += s.InvoiceCount
+			totals.cash += s.Total
+		}
+	}
+
+	return totals
+}
+
+func invoiceSummaryStats(totals invoiceTotals) []cui.Stat {
+	average := 0.0
+	if totals.count > 0 {
+		average = totals.total / float64(totals.count)
+	}
+
+	return []cui.Stat{
+		{
+			Label: "Total Penjualan",
+			Value: money.FormatRupiah(totals.total),
+			Sub:   formatInvoiceCount(totals.count),
+		},
+		{
+			Label: "Banyak Faktur",
+			Value: strconv.FormatInt(totals.count, 10),
+			Sub:   "rata-rata " + money.FormatRupiah(math.Round(average)) + " / faktur",
+		},
+		{
+			Label: "Tunai",
+			Value: money.FormatRupiah(totals.cash),
+			Sub:   formatInvoiceCount(totals.cashCount),
+		},
+		{
+			Label: "Non-tunai (QRIS, Debit, dll.)",
+			Value: money.FormatRupiah(totals.total - totals.cash),
+			Sub:   formatInvoiceCount(totals.count - totals.cashCount),
+		},
+	}
+}
+
+func invoiceRowsTable(rows []InvoiceRow, totals invoiceTotals) cui.Table {
+	tableRows := make([]cui.Row, len(rows))
+	for i, row := range rows {
+		tableRows[i] = cui.Row{
+			ID: row.InvoiceNumber,
+			Columns: []string{
+				time2.FormatShortDateTime(row.SoldAt),
+				row.InvoiceNumber,
+				orEmpty(ShiftLabel(row.Shift)),
+				orEmpty(row.Cashier),
+				orEmpty(row.Salesman),
+				orEmpty(row.PatientName),
+				orEmpty(row.Doctor),
+				orEmpty(row.Payment),
+				strconv.Itoa(row.ItemCount),
+				money.FormatRupiah(row.Total),
+			},
+		}
+	}
+
+	return cui.Table{
+		Header: []string{"Waktu", "No. Faktur", "Shift", "Kasir", "Sales", "Pasien", "Dokter", "Jenis", "Item", "Total"},
+		Rows:   tableRows,
+		Footer: []string{"Total", formatInvoiceCount(totals.count), "", "", "", "", "", "", "", money.FormatRupiah(totals.total)},
+		Align: []cui.Alignment{
+			cui.AlignLeft, cui.AlignLeft, cui.AlignLeft, cui.AlignLeft, cui.AlignLeft,
+			cui.AlignLeft, cui.AlignLeft, cui.AlignLeft, cui.AlignRight, cui.AlignRight,
+		},
+	}
+}
+
+func invoiceFilters(options InvoiceFilterOptions) []cui.Filter {
+	return []cui.Filter{
+		{ID: "payment", Label: "Jenis Pembayaran", Options: plainOptions(options.Payments)},
+		{ID: "shift", Label: "Shift", Options: shiftOptions(options.Shifts)},
+		{ID: "cashier", Label: "Kasir", Options: plainOptions(options.Cashiers)},
+		{ID: "salesman", Label: "Sales", Options: plainOptions(options.Salesmen)},
+	}
+}
+
+func plainOptions(values []string) []cui.Option {
+	options := make([]cui.Option, len(values))
+	for i, value := range values {
+		options[i] = cui.Option{Value: value, Label: value}
+	}
+
+	return options
+}
+
+// shiftOptions labels each shift code with its shift name, cashier and date,
+// e.g. "PAGI · rodiansyah · 09 Des 2026" for "20261209-PAGI-rodiansyah".
+func shiftOptions(codes []string) []cui.Option {
+	options := make([]cui.Option, len(codes))
+	for i, code := range codes {
+		label := code
+
+		parts := strings.SplitN(code, "-", 3)
+		if len(parts) == 3 {
+			if date, err := time.ParseInLocation("20060102", parts[0], time.Local); err == nil {
+				label = parts[1] + " · " + parts[2] + " · " + time2.FormatShortDate(date)
+			}
+		}
+
+		options[i] = cui.Option{Value: code, Label: label}
+	}
+
+	return options
+}
+
+// ShiftLabel returns the shift name in a Vmedis shift code, e.g. "PAGI" for
+// "20261209-PAGI-rodiansyah", or the code itself when it has no such shape.
+func ShiftLabel(code string) string {
+	parts := strings.SplitN(code, "-", 3)
+	if len(parts) == 3 && parts[1] != "" {
+		return parts[1]
+	}
+
+	return code
+}
+
+func invoiceRecord(sale models.Sale) cui.Record {
+	var (
+		subtotal       float64
+		tuslahEmbalase float64
+		discount       float64
+		linesTotal     float64
+		itemRows       = make([]cui.Row, len(sale.SaleUnits))
+	)
+
+	for i, unit := range sale.SaleUnits {
+		subtotal += unit.Amount * unit.UnitPrice
+		tuslahEmbalase += unit.Tuslah + unit.Embalase
+		discount += unit.Discount
+		linesTotal += unit.Total
+
+		drugName := unit.DrugName
+		if unit.DrugCode != "" {
+			drugName += " (" + unit.DrugCode + ")"
+		}
+
+		itemRows[i] = cui.Row{
+			ID: strconv.Itoa(unit.IDInSale),
+			Columns: []string{
+				drugName,
+				orEmpty(unit.Batch),
+				orEmpty(unit.PriceCategory),
+				drug.Stock{Quantity: unit.Amount, Unit: unit.Unit}.String(),
+				money.FormatRupiah(unit.UnitPrice),
+				money.FormatRupiah(unit.Discount),
+				money.FormatRupiah(unit.Tuslah + unit.Embalase),
+				money.FormatRupiah(unit.Total),
+			},
+		}
+	}
+
+	totals := []cui.LabeledValue{
+		{Label: "Subtotal obat", Value: money.FormatRupiah(subtotal)},
+		{Label: "Tuslah + Embalase", Value: money.FormatRupiah(tuslahEmbalase)},
+		{Label: "Diskon", Value: formatDeduction(discount)},
+	}
+
+	// The invoice total can differ from the sum of its lines by what Vmedis
+	// applies to the whole invoice (rounding, invoice discount, fees). Show
+	// it, so that the breakdown always adds up to the total.
+	if other := sale.Total - linesTotal; math.Abs(other) >= 0.5 {
+		totals = append(totals, cui.LabeledValue{
+			Label: "Lain-lain (pembulatan, diskon/biaya faktur)",
+			Value: money.FormatRupiah(other),
+		})
+	}
+
+	totals = append(totals, cui.LabeledValue{
+		Label:    "Total Faktur",
+		Value:    money.FormatRupiah(sale.Total),
+		Emphasis: true,
+	})
+
+	return cui.Record{
+		ID:    sale.InvoiceNumber,
+		Title: "Faktur Penjualan " + sale.InvoiceNumber,
+		Date:  sale.SoldAt.Format(time.DateOnly),
+		Meta: []cui.LabeledValue{
+			{Label: "Waktu", Value: time2.FormatShortDateTime(sale.SoldAt)},
+			{Label: "Shift", Value: orEmpty(ShiftLabel(sale.Shift))},
+			{Label: "Kasir", Value: orEmpty(sale.Cashier)},
+			{Label: "Sales", Value: orEmpty(sale.Salesman)},
+			{Label: "Pasien", Value: orEmpty(sale.PatientName)},
+			{Label: "Dokter", Value: orEmpty(sale.Doctor)},
+			{Label: "Jenis Pembayaran", Value: orEmpty(sale.Payment)},
+		},
+		Items: cui.Table{
+			Header: []string{"Obat", "Batch", "Kategori Harga", "Jumlah", "Harga Satuan", "Diskon", "Tuslah + Embalase", "Total"},
+			Rows:   itemRows,
+			Align: []cui.Alignment{
+				cui.AlignLeft, cui.AlignLeft, cui.AlignLeft, cui.AlignRight,
+				cui.AlignRight, cui.AlignRight, cui.AlignRight, cui.AlignRight,
+			},
+		},
+		Totals: totals,
+	}
+}
+
+func formatInvoiceCount(count int64) string {
+	return strconv.FormatInt(count, 10) + " faktur"
+}
+
+func orEmpty(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return emptyValue
+	}
+
+	return s
+}
+
+// formatDeduction formats an amount taken off a total as negative, and zero
+// as "Rp 0" rather than "-Rp 0".
+func formatDeduction(amount float64) string {
+	if amount == 0 {
+		return money.FormatRupiah(0)
+	}
+
+	return money.FormatRupiah(-amount)
+}

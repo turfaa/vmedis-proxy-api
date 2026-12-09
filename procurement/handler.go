@@ -9,12 +9,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
 type ApiHandler struct {
 	service *Service
+	// lastDumps tells how fresh the dumped data is. Nil when unknown.
+	lastDumps *dumpstatus.Store
 }
 
 func (h *ApiHandler) DumpProcurements(c *gin.Context) {
@@ -96,4 +99,10 @@ func NewApiHandler(service *Service) *ApiHandler {
 	return &ApiHandler{
 		service: service,
 	}
+}
+
+// WithLastDumps makes the handler report how fresh the dumped data is.
+func (h *ApiHandler) WithLastDumps(lastDumps *dumpstatus.Store) *ApiHandler {
+	h.lastDumps = lastDumps
+	return h
 }

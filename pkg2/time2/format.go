@@ -35,3 +35,13 @@ func FormatDateTime(t time.Time) string {
 func FormatDate(t time.Time) string {
 	return localizer.Strftime("%d %B %Y", t)
 }
+
+// FormatShortDate formats t as e.g. "09 Des 2026".
+func FormatShortDate(t time.Time) string {
+	return localizer.Strftime("%d %b %Y", t)
+}
+
+// FormatShortDateTime formats t as e.g. "09 Des 2026 14:30".
+func FormatShortDateTime(t time.Time) string {
+	return localizer.Strftime("%d %b %Y %H:%M", t)
+}
