@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/turfaa/vmedis-proxy-api/debtpayment"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
@@ -101,6 +102,11 @@ func initConfig() {
 		viper.AddConfigPath("./config")
 		viper.AddConfigPath(fmt.Sprintf("%s/.vmedis-proxy-api", home))
 	}
+
+	// Supplier payment files (pembayaran hutang): purpose 03 is Purchase, and
+	// remarks may use OCBC's whole Remarks field.
+	viper.SetDefault("debt_payment.bank_transfer.purpose_code", "03")
+	viper.SetDefault("debt_payment.remark_max_len", debtpayment.DefaultRemarkMaxLen)
 
 	viper.SetEnvPrefix("VMEDIS")
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))

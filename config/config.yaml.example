@@ -48,3 +48,17 @@ pharmacy_city: "" # e.g. "Sumedang"
 pharmacist_name: ""
 # The pharmacist's SIPA.
 pharmacist_license_number: ""
+
+# Supplier payment files (Pembelian → Pembayaran Hutang): OCBC Business BI-FAST
+# upload files. Making a file responds with 503 until org_id, debit_account_no
+# and sender_name are set; the server refuses to start when a set value is
+# malformed.
+debt_payment:
+  bank_transfer:
+    org_id: "" # OCBC Business organisation ID
+    debit_account_no: "" # the OCBC account suppliers are paid from, digits only
+    sender_name: "" # shown to suppliers, at most 35 characters, e.g. "Apotek Aulia Farma"
+    purpose_code: "03" # 01 Investment, 02 Transfer of Wealth, 03 Purchase, 99 Others
+    notify_sender_email: "" # optional: OCBC e-mails it when a transfer completes or fails
+  # The longest remark allowed, 1 to 100 (the width of OCBC's Remarks field).
+  remark_max_len: 100

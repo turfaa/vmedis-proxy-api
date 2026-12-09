@@ -40,6 +40,8 @@ tags:
     description: Drug procurements, recommendations, and invoice calculators.
   - name: Purchase Orders
     description: Purchase order letters (surat pesanan) sent to suppliers.
+  - name: Debt Payments
+    description: OCBC BI-FAST upload files paying supplier debts (pembayaran hutang).
   - name: Stock Opnames
     description: Stock opnames (physical stock counts).
   - name: Shifts
@@ -1932,6 +1934,331 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/debt-payments/debts:
+    get:
+      operationId: listDebts
+      tags: [Debt Payments]
+      summary: List unpaid supplier invoices
+      description: |
+        Every supplier invoice (hutang obat) with something still owed, fetched
+        from Vmedis on every request (Pembayaran Hutang Obat, period "Semua
+        Data"). Never cached. Each invoice lists the files that already paid
+        it, since Vmedis is updated by hand after the transfer. Requires the
+        `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: The unpaid invoices, oldest invoice first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DebtsResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+
+  /api/v1/debt-payments/bank-participants:
+    get:
+      operationId: listDebtPaymentBankParticipants
+      tags: [Debt Payments]
+      summary: List the banks suppliers can be paid to
+      description: OCBC's BI-FAST participant list, without OCBC itself. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: The banks, ordered by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [bic, name]
+                  properties:
+                    bic:
+                      type: string
+                      example: CENAIDJA
+                    name:
+                      type: string
+                      example: BANK CENTRAL ASIA
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/debt-payments/suppliers/{vmedisId}/bank-account:
+    parameters:
+      - name: vmedisId
+        in: path
+        required: true
+        description: The supplier's ID in Vmedis.
+        schema:
+          type: integer
+    get:
+      operationId: getSupplierBankAccount
+      tags: [Debt Payments]
+      summary: Get a supplier's saved bank account
+      description: The saved account, Vmedis' free-text account number as a hint, and every change, newest first. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupplierBankAccountResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      operationId: putSupplierBankAccount
+      tags: [Debt Payments]
+      summary: Save a supplier's bank account
+      description: |
+        Creates or replaces the account and logs the change (old, new, who,
+        when). Saving the same account again changes and logs nothing.
+        Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankAccountInput'
+      responses:
+        '200':
+          description: The account after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupplierBankAccountResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/DebtPaymentProblems'
+
+  /api/v1/debt-payments/preview:
+    post:
+      operationId: previewDebtPayments
+      tags: [Debt Payments]
+      summary: Preview the transfers paying invoices
+      description: |
+        Fetches the invoices from Vmedis again and groups them into one
+        transfer per supplier, with the default amount (the outstanding total
+        rounded up to a whole rupiah), the default remark (the invoice
+        numbers in invoice date order, or `PEMBAYARAN <n> FAKTUR` when they
+        do not fit) and the saved account. Requires the `admin` or `staff`
+        role.
+      security:
+        - EmailAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invoiceIds]
+              properties:
+                invoiceIds:
+                  type: array
+                  items:
+                    type: integer
+      responses:
+        '200':
+          description: The transfers, ordered by supplier name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DebtPaymentPreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/DebtPaymentChangedInvoices'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+
+  /api/v1/debt-payments/files:
+    get:
+      operationId: listDebtPaymentFiles
+      tags: [Debt Payments]
+      summary: List the generated files
+      description: Newest first. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: from
+          in: query
+          description: Created on or after this day, `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Created on or before this day, `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+        - name: createdBy
+          in: query
+          description: The e-mail that made the file.
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: Matches the filename, a payee or an invoice number, case-insensitively.
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          description: 1 to 100, default 20.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: A page of files.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files, total, page, pageSize]
+                properties:
+                  files:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DebtPaymentFileSummary'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  pageSize:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createDebtPaymentFile
+      tags: [Debt Payments]
+      summary: Make an OCBC BI-FAST upload file
+      description: |
+        Fetches the invoices from Vmedis again and refuses (409) if any is
+        gone, belongs to another supplier, or its outstanding amount differs
+        from the one sent. Then validates every transfer and refuses (422)
+        with every problem. On success it stores the file (and any account
+        saved with `saveBankAccount`) in one transaction and returns it.
+
+        Each line is an OCBC "Non Bulk File Upload" FAST01 line (see
+        github.com/turfaa/ocbc-bifast-generator) with customer ref
+        `HT<yymm>-<seq>-<n>`. The file is named
+        `OCBC_BIFAST_HUTANG_<yyyymmdd>_<seq>.txt`, numbered per month.
+
+        A request with a `requestId` that already made a file returns that
+        file with 200. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDebtPaymentFileRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/DebtPaymentFile'
+        '201':
+          $ref: '#/components/responses/DebtPaymentFile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/DebtPaymentChangedInvoices'
+        '422':
+          $ref: '#/components/responses/DebtPaymentProblems'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/NotConfigured'
+
+  /api/v1/debt-payments/files/creators:
+    get:
+      operationId: listDebtPaymentFileCreators
+      tags: [Debt Payments]
+      summary: List who made files
+      description: The e-mails that made at least one file, ordered. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: The e-mails.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/debt-payments/files/{id}:
+    get:
+      operationId: getDebtPaymentFile
+      tags: [Debt Payments]
+      summary: Get a file's transfers
+      description: Every transfer with its payee, account, amount, remark and invoices, as written. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DebtPaymentFileID'
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DebtPaymentFileDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/debt-payments/files/{id}/download:
+    get:
+      operationId: downloadDebtPaymentFile
+      tags: [Debt Payments]
+      summary: Download a file again
+      description: The stored bytes, checked against their SHA-256 (500 if they differ). Logged with the user's e-mail. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DebtPaymentFileID'
+      responses:
+        '200':
+          $ref: '#/components/responses/DebtPaymentFile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
 components:
   securitySchemes:
     EmailAuth:
@@ -2016,6 +2343,14 @@ components:
         type: integer
         minimum: 0
 
+    DebtPaymentFileID:
+      name: id
+      in: path
+      required: true
+      description: The file's ID.
+      schema:
+        type: integer
+
     PurchaseOrderID:
       name: id
       in: path
@@ -2032,6 +2367,76 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/MessageResponse'
+
+    DebtPaymentFile:
+      description: The upload file, ASCII, CRLF line endings.
+      headers:
+        Content-Disposition:
+          description: '`attachment; filename="OCBC_BIFAST_HUTANG_<yyyymmdd>_<seq>.txt"`'
+          schema:
+            type: string
+        X-File-Id:
+          description: The file's ID.
+          schema:
+            type: integer
+      content:
+        text/plain:
+          schema:
+            type: string
+            format: binary
+
+    DebtPaymentProblems:
+      description: The transfers are not valid; nothing was written.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, problems]
+            properties:
+              error:
+                type: string
+              problems:
+                type: array
+                items:
+                  type: object
+                  required: [index, field, message]
+                  properties:
+                    index:
+                      type: integer
+                      description: The transfer's index in the request, or -1 for the request as a whole.
+                    field:
+                      type: string
+                      example: bankAccount.accountNumber
+                    message:
+                      type: string
+
+    DebtPaymentChangedInvoices:
+      description: Invoices changed in Vmedis since they were chosen.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, changedInvoices]
+            properties:
+              error:
+                type: string
+              changedInvoices:
+                type: array
+                items:
+                  type: object
+                  required: [vmedisId, reason]
+                  properties:
+                    vmedisId:
+                      type: integer
+                    invoiceNumber:
+                      type: string
+                    reason:
+                      type: string
+                      enum: [gone, outstanding_changed, supplier_changed]
+                    expected:
+                      $ref: '#/components/schemas/DecimalAmount'
+                    current:
+                      $ref: '#/components/schemas/DecimalAmount'
 
     BadRequest:
       description: Invalid request.
@@ -3315,3 +3720,331 @@ components:
           type: string
         label:
           type: string
+
+    DecimalAmount:
+      type: string
+      description: An amount of rupiah as a decimal string.
+      example: '1400000.40'
+
+    BankAccountInput:
+      type: object
+      required: [bankBIC, accountNumber, accountName]
+      properties:
+        bankBIC:
+          type: string
+          description: A BIC from the bank participants, not OCBC's own (NISPIDJA).
+        accountNumber:
+          type: string
+          pattern: '^[0-9]{1,19}$'
+        accountName:
+          type: string
+          description: Letters, digits, space and `. , / - '`, at most 100. Stored upper-cased.
+
+    BankAccount:
+      type: object
+      required: [bankBIC, bankName, accountNumber, accountName]
+      properties:
+        bankBIC:
+          type: string
+        bankName:
+          type: string
+        accountNumber:
+          type: string
+        accountName:
+          type: string
+
+    SupplierRef:
+      type: object
+      required: [vmedisId, name]
+      properties:
+        vmedisId:
+          type: integer
+        name:
+          type: string
+
+    Debt:
+      type: object
+      required: [vmedisId, invoiceNumber, poNumber, invoiceDate, supplier, debtTotal, paidTotal, returnTotal, outstanding, inEarlierFiles]
+      properties:
+        vmedisId:
+          type: integer
+          description: The debt's ID in Vmedis (hutoid).
+        invoiceNumber:
+          type: string
+        poNumber:
+          type: string
+        invoiceDate:
+          type: string
+          format: date-time
+        supplier:
+          $ref: '#/components/schemas/SupplierRef'
+        debtTotal:
+          $ref: '#/components/schemas/DecimalAmount'
+        paidTotal:
+          $ref: '#/components/schemas/DecimalAmount'
+        returnTotal:
+          $ref: '#/components/schemas/DecimalAmount'
+        outstanding:
+          $ref: '#/components/schemas/DecimalAmount'
+        inEarlierFiles:
+          type: array
+          description: Files that already paid this invoice, oldest first.
+          items:
+            type: object
+            required: [fileId, filename, createdAt]
+            properties:
+              fileId:
+                type: integer
+              filename:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+
+    DebtsResponse:
+      type: object
+      required: [fetchedAt, debts, suppliers, remarkMaxLen, configured, debitAccountNo]
+      properties:
+        fetchedAt:
+          type: string
+          format: date-time
+        debts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Debt'
+        suppliers:
+          type: array
+          items:
+            type: object
+            required: [vmedisId, name, bankAccount, vmedisAccountHint, accountChangedSinceLastFile]
+            properties:
+              vmedisId:
+                type: integer
+              name:
+                type: string
+              bankAccount:
+                allOf:
+                  - $ref: '#/components/schemas/BankAccount'
+                nullable: true
+              vmedisAccountHint:
+                type: string
+                description: Vmedis' free-text account number (supnorek).
+              accountChangedSinceLastFile:
+                type: boolean
+                description: The saved account differs from the saved account the supplier was last paid to.
+        remarkMaxLen:
+          type: integer
+        configured:
+          type: boolean
+          description: False while the OCBC settings are not set.
+        debitAccountNo:
+          type: string
+          description: The OCBC account paying, empty while not configured.
+
+    DebtPaymentPreview:
+      type: object
+      required: [fetchedAt, transfers, remarkMaxLen]
+      properties:
+        fetchedAt:
+          type: string
+          format: date-time
+        remarkMaxLen:
+          type: integer
+        transfers:
+          type: array
+          items:
+            type: object
+            required: [supplier, invoices, outstandingTotal, amount, defaultRemark, bankAccount, vmedisAccountHint, accountChangedSinceLastFile]
+            properties:
+              supplier:
+                $ref: '#/components/schemas/SupplierRef'
+              invoices:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Debt'
+              outstandingTotal:
+                $ref: '#/components/schemas/DecimalAmount'
+              amount:
+                $ref: '#/components/schemas/DecimalAmount'
+              defaultRemark:
+                type: string
+                description: As it will be written to the file.
+              bankAccount:
+                allOf:
+                  - $ref: '#/components/schemas/BankAccount'
+                nullable: true
+              vmedisAccountHint:
+                type: string
+              accountChangedSinceLastFile:
+                type: boolean
+
+    CreateDebtPaymentFileRequest:
+      type: object
+      required: [requestId, transfers]
+      properties:
+        requestId:
+          type: string
+          maxLength: 100
+          description: Chosen once per attempt; a retry with the same ID returns the same file.
+        valueDate:
+          type: string
+          format: date
+          description: The transfer date, today (WIB) to 60 days ahead. Defaults to today.
+        transfers:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [amount, remark]
+            properties:
+              supplierVmedisId:
+                type: integer
+                description: Required unless `manual`.
+              manual:
+                type: boolean
+                description: A transfer not paying Vmedis invoices.
+              payeeName:
+                type: string
+                description: The payee of a manual transfer without a supplier.
+              invoices:
+                type: array
+                description: The invoices paid, with the outstanding amount the operator saw. Empty for a manual transfer.
+                items:
+                  type: object
+                  required: [vmedisId, outstanding]
+                  properties:
+                    vmedisId:
+                      type: integer
+                    outstanding:
+                      $ref: '#/components/schemas/DecimalAmount'
+              amount:
+                $ref: '#/components/schemas/DecimalAmount'
+              remark:
+                type: string
+                description: Upper-cased; characters other than A-Z 0-9 space `, . / - '` are dropped. At most `remarkMaxLen` after that.
+              bankAccount:
+                $ref: '#/components/schemas/BankAccountInput'
+              saveBankAccount:
+                type: boolean
+                description: Save `bankAccount` as the supplier's account; otherwise it is used for this transfer only.
+
+    DebtPaymentFileSummary:
+      type: object
+      required: [id, filename, createdAt, createdByEmail, valueDate, transferCount, invoiceCount, total, payees]
+      properties:
+        id:
+          type: integer
+        filename:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdByEmail:
+          type: string
+        valueDate:
+          type: string
+          format: date
+        transferCount:
+          type: integer
+        invoiceCount:
+          type: integer
+        total:
+          $ref: '#/components/schemas/DecimalAmount'
+        payees:
+          type: array
+          items:
+            type: string
+
+    DebtPaymentFileDetail:
+      allOf:
+        - $ref: '#/components/schemas/DebtPaymentFileSummary'
+        - type: object
+          required: [sha256, transfers]
+          properties:
+            sha256:
+              type: string
+            transfers:
+              type: array
+              items:
+                type: object
+                required: [position, customerRef, supplier, manual, payeeName, bankAccount, accountSource, amount, outstandingTotal, remark, amountEdited, remarkEdited, invoices]
+                properties:
+                  position:
+                    type: integer
+                  customerRef:
+                    type: string
+                  supplier:
+                    allOf:
+                      - $ref: '#/components/schemas/SupplierRef'
+                    nullable: true
+                  manual:
+                    type: boolean
+                  payeeName:
+                    type: string
+                  bankAccount:
+                    $ref: '#/components/schemas/BankAccount'
+                  accountSource:
+                    type: string
+                    enum: [saved, one_time, manual]
+                  amount:
+                    $ref: '#/components/schemas/DecimalAmount'
+                  outstandingTotal:
+                    $ref: '#/components/schemas/DecimalAmount'
+                  remark:
+                    type: string
+                  amountEdited:
+                    type: boolean
+                  remarkEdited:
+                    type: boolean
+                  invoices:
+                    type: array
+                    items:
+                      type: object
+                      required: [vmedisId, invoiceNumber, invoiceDate, debtTotal, outstanding]
+                      properties:
+                        vmedisId:
+                          type: integer
+                        invoiceNumber:
+                          type: string
+                        invoiceDate:
+                          type: string
+                          format: date-time
+                        debtTotal:
+                          $ref: '#/components/schemas/DecimalAmount'
+                        outstanding:
+                          $ref: '#/components/schemas/DecimalAmount'
+
+    SupplierBankAccountResponse:
+      type: object
+      required: [supplier, bankAccount, vmedisAccountHint, changes]
+      properties:
+        supplier:
+          $ref: '#/components/schemas/SupplierRef'
+        bankAccount:
+          allOf:
+            - $ref: '#/components/schemas/BankAccount'
+          nullable: true
+        vmedisAccountHint:
+          type: string
+        changes:
+          type: array
+          description: Newest first.
+          items:
+            type: object
+            required: [changedAt, changedByEmail, old, new, fileId]
+            properties:
+              changedAt:
+                type: string
+                format: date-time
+              changedByEmail:
+                type: string
+              old:
+                allOf:
+                  - $ref: '#/components/schemas/BankAccount'
+                nullable: true
+              new:
+                $ref: '#/components/schemas/BankAccount'
+              fileId:
+                type: integer
+                nullable: true
+                description: The file whose creation saved it.

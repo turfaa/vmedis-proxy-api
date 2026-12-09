@@ -12,12 +12,14 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"github.com/spf13/viper"
+	bifast "github.com/turfaa/ocbc-bifast-generator"
 	"golang.org/x/time/rate"
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/auth"
 	"github.com/turfaa/vmedis-proxy-api/database"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
+	"github.com/turfaa/vmedis-proxy-api/debtpayment"
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/journal"
@@ -69,6 +71,8 @@ var (
 
 	purchaseOrderService atomic.Pointer[purchaseorder.Service]
 	purchaseOrderHandler atomic.Pointer[purchaseorder.ApiHandler]
+	debtPaymentService   atomic.Pointer[debtpayment.Service]
+	debtPaymentHandler   atomic.Pointer[debtpayment.ApiHandler]
 
 	journalService atomic.Pointer[journal.Service]
 	journalHandler atomic.Pointer[journal.ApiHandler]
@@ -617,6 +621,56 @@ func getPurchaseOrderHandler() *purchaseorder.ApiHandler {
 
 	if !purchaseOrderHandler.CompareAndSwap(nil, newHandler) {
 		return purchaseOrderHandler.Load()
+	}
+
+	return newHandler
+}
+
+func getDebtPaymentConfig() debtpayment.Config {
+	return debtpayment.Config{
+		BankTransfer: bifast.Config{
+			OrgID:             viper.GetString("debt_payment.bank_transfer.org_id"),
+			DebitAccountNo:    viper.GetString("debt_payment.bank_transfer.debit_account_no"),
+			SenderName:        viper.GetString("debt_payment.bank_transfer.sender_name"),
+			PurposeCode:       viper.GetString("debt_payment.bank_transfer.purpose_code"),
+			NotifySenderEmail: viper.GetString("debt_payment.bank_transfer.notify_sender_email"),
+		},
+		RemarkMaxLen: viper.GetInt("debt_payment.remark_max_len"),
+	}
+}
+
+func getDebtPaymentService() *debtpayment.Service {
+	if val := debtPaymentService.Load(); val != nil {
+		return val
+	}
+
+	config := getDebtPaymentConfig()
+	if err := config.Validate(); err != nil {
+		log.Fatalf("Error configuring debt payments: %s", err)
+	}
+
+	if !config.BankTransfer.Configured() {
+		log.Println("Debt payment OCBC settings are not configured, creating files responds with 503")
+	}
+
+	newService := debtpayment.NewService(debtpayment.NewDatabase(getDatabase()), config, getVmedisV2Client())
+
+	if !debtPaymentService.CompareAndSwap(nil, newService) {
+		return debtPaymentService.Load()
+	}
+
+	return newService
+}
+
+func getDebtPaymentHandler() *debtpayment.ApiHandler {
+	if val := debtPaymentHandler.Load(); val != nil {
+		return val
+	}
+
+	newHandler := debtpayment.NewApiHandler(getDebtPaymentService())
+
+	if !debtPaymentHandler.CompareAndSwap(nil, newHandler) {
+		return debtPaymentHandler.Load()
 	}
 
 	return newHandler

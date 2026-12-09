@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/auth"
+	"github.com/turfaa/vmedis-proxy-api/debtpayment"
 	"github.com/turfaa/vmedis-proxy-api/docs"
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/journal"
@@ -43,6 +44,7 @@ type ApiServer struct {
 	rejectedDrugHandler  *rejecteddrug.ApiHandler
 	supplierHandler      *supplier.ApiHandler
 	purchaseOrderHandler *purchaseorder.ApiHandler
+	debtPaymentHandler   *debtpayment.ApiHandler
 	journalHandler       *journal.ApiHandler
 }
 
@@ -164,6 +166,25 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				purchaseOrders.GET("/:id/pdf", s.purchaseOrderHandler.GetPDF)
 				purchaseOrders.POST("/:id/cancel", s.purchaseOrderHandler.Cancel)
 			}
+		}
+
+		// Debt payments (pembayaran hutang) are never cached: the debts must
+		// be what vmedis has now, and the files must show at once.
+		debtPayments := v1.Group(
+			"/debt-payments",
+			auth.AllowedRoles(auth.RoleAdmin, auth.RoleStaff),
+		)
+		{
+			debtPayments.GET("/debts", s.debtPaymentHandler.ListDebts)
+			debtPayments.GET("/bank-participants", s.debtPaymentHandler.GetBankParticipants)
+			debtPayments.GET("/suppliers/:vmedisId/bank-account", s.debtPaymentHandler.GetBankAccount)
+			debtPayments.PUT("/suppliers/:vmedisId/bank-account", s.debtPaymentHandler.PutBankAccount)
+			debtPayments.POST("/preview", s.debtPaymentHandler.Preview)
+			debtPayments.GET("/files", s.debtPaymentHandler.ListFiles)
+			debtPayments.POST("/files", s.debtPaymentHandler.CreateFile)
+			debtPayments.GET("/files/creators", s.debtPaymentHandler.ListCreators)
+			debtPayments.GET("/files/:id", s.debtPaymentHandler.GetFile)
+			debtPayments.GET("/files/:id/download", s.debtPaymentHandler.DownloadFile)
 		}
 
 		drugs := v1.Group("/drugs")
@@ -479,6 +500,7 @@ func NewApiServer(
 	supplierHandler *supplier.ApiHandler,
 	purchaseOrderHandler *purchaseorder.ApiHandler,
 	journalHandler *journal.ApiHandler,
+	debtPaymentHandler *debtpayment.ApiHandler,
 ) *ApiServer {
 	return &ApiServer{
 		db:          db,
@@ -496,6 +518,7 @@ func NewApiServer(
 		supplierHandler:      supplierHandler,
 		purchaseOrderHandler: purchaseOrderHandler,
 		journalHandler:       journalHandler,
+		debtPaymentHandler:   debtPaymentHandler,
 	}
 }
 

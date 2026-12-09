@@ -40,6 +40,7 @@ var serveCmd = commandWithInit{
 					SupplierHandler:      getSupplierHandler(),
 					PurchaseOrderHandler: getPurchaseOrderHandler(),
 					JournalHandler:       getJournalHandler(),
+					DebtPaymentHandler:   getDebtPaymentHandler(),
 				},
 			)
 		},

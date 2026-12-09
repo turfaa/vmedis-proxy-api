@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/auth"
+	"github.com/turfaa/vmedis-proxy-api/debtpayment"
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/journal"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
@@ -44,6 +45,7 @@ type Config struct {
 	SupplierHandler      *supplier.ApiHandler
 	PurchaseOrderHandler *purchaseorder.ApiHandler
 	JournalHandler       *journal.ApiHandler
+	DebtPaymentHandler   *debtpayment.ApiHandler
 }
 
 // Run runs the proxy server.
@@ -71,6 +73,7 @@ func Run(config Config) {
 		config.SupplierHandler,
 		config.PurchaseOrderHandler,
 		config.JournalHandler,
+		config.DebtPaymentHandler,
 	)
 
 	engine := apiServer.GinEngine()
