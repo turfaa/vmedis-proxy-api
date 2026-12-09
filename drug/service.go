@@ -8,11 +8,9 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/segmentio/kafka-go"
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/database/models"
-	"github.com/turfaa/vmedis-proxy-api/kafkapb"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
@@ -21,6 +19,11 @@ import (
 const (
 	insertBatchSize = 20
 )
+
+// ErrDrugNotFound is returned for a drug code that isn't in the DB, or wasn't
+// updated recently. Expected for services ("jasa") on a sale, which Vmedis
+// doesn't list as drugs.
+var ErrDrugNotFound = errors.New("drug not found in DB")
 
 var (
 	drugsUpdatedAtThresholds = []time.Duration{
@@ -34,10 +37,10 @@ var (
 
 // Service provides business logic related to drugs.
 type Service struct {
-	cache    *Cache
-	db       *Database
-	vmedis   *vmedisv2.Client
-	producer *Producer
+	cache  *Cache
+	db     *Database
+	vmedis *vmedisv2.Client
+	queue  *Queue
 }
 
 // GetDrugs returns all drugs.
@@ -209,21 +212,21 @@ func (s *Service) DumpDrugsFromVmedisToDB(ctx context.Context) error {
 		}
 		telemetry.Println(ctx, "Upserted drugs to DB")
 
-		updatedDrugs := make([]*kafkapb.UpdatedDrugByVmedisID, 0, len(batch))
+		refreshes := make([]RefreshByVmedisID, 0, len(batch))
 		for _, drug := range batch {
-			updatedDrugs = append(updatedDrugs, &kafkapb.UpdatedDrugByVmedisID{
+			refreshes = append(refreshes, RefreshByVmedisID{
 				RequestKey: fmt.Sprintf("%s:%d", requestKey, drug.VmedisID),
-				VmedisId:   drug.VmedisID,
+				VmedisID:   drug.VmedisID,
 			})
 		}
 
-		telemetry.Printf(ctx, "Producing %d %s messages [batch %d]", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum)
+		telemetry.Printf(ctx, "Enqueueing %d drug refreshes [batch %d]", len(refreshes), batchNum)
 
-		if err := s.producer.ProduceUpdatedDrugsByVmedisID(ctx, updatedDrugs); err != nil {
-			telemetry.Printf(ctx, "Error producing %d %s messages [batch %d]: %s", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum, err)
+		if err := s.queue.EnqueueRefreshByVmedisID(ctx, refreshes); err != nil {
+			telemetry.Printf(ctx, "Error enqueueing %d drug refreshes [batch %d]: %s", len(refreshes), batchNum, err)
 			errs = append(errs, err)
 		} else {
-			telemetry.Printf(ctx, "Produced %d %s messages [batch %d]", len(updatedDrugs), VmedisIDUpdatedTopic, batchNum)
+			telemetry.Printf(ctx, "Enqueued %d drug refreshes [batch %d]", len(refreshes), batchNum)
 		}
 
 		telemetry.Printf(ctx, "Finished dumping drugs batch %d, number of drugs: %d", batchNum, len(batch))
@@ -246,7 +249,7 @@ func (s *Service) DumpDrugDetailsFromVmedisToDBByVmedisCode(ctx context.Context,
 		return fmt.Errorf("get drug %s from DB: %w", vmedisCode, err)
 	}
 	if len(drugs) == 0 {
-		return fmt.Errorf("drug %s not found in DB", vmedisCode)
+		return fmt.Errorf("drug %s: %w", vmedisCode, ErrDrugNotFound)
 	}
 
 	drug := drugs[0]
@@ -293,11 +296,12 @@ func (s *Service) DumpDrugDetailsFromVmedisToDBByVmedisID(ctx context.Context, v
 }
 
 // NewService creates a new drug service.
-func NewService(redisClient redis.UniversalClient, db *gorm.DB, vmedisClient *vmedisv2.Client, kafkaWriter *kafka.Writer) *Service {
+func NewService(redisClient redis.UniversalClient, db *gorm.DB, vmedisClient *vmedisv2.Client) *Service {
+	cache := NewCache(redisClient)
 	return &Service{
-		cache:    NewCache(redisClient),
-		db:       NewDatabase(db),
-		vmedis:   vmedisClient,
-		producer: NewProducer(kafkaWriter),
+		cache:  cache,
+		db:     NewDatabase(db),
+		vmedis: vmedisClient,
+		queue:  NewQueue(db, cache),
 	}
 }

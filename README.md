@@ -1,13 +1,13 @@
 # Vmedis Proxy API
 
-A proxy service in front of [Vmedis](https://vmedis.com), a pharmacy management web application. It periodically pulls pharmacy data (drugs, sales, procurements, stock opnames, shifts) out of Vmedis, stores it in its own database, and exposes it through a clean, cacheable HTTP API — along with background jobs such as Kafka consumers and scheduled email reports.
+A proxy service in front of [Vmedis](https://vmedis.com), a pharmacy management web application. It periodically pulls pharmacy data (drugs, sales, procurements, stock opnames, shifts) out of Vmedis, stores it in its own database, and exposes it through a clean, cacheable HTTP API — along with background jobs such as the drug refresh consumer and scheduled email reports.
 
 ## Features
 
 - **HTTP API** (`/api/v1` and `/api/v2`) for sales, drugs, procurements (including procurement recommendations and invoice calculators), stock opnames, shifts, and rejected drugs. The full API is documented in [`docs/openapi.yaml`](docs/openapi.yaml), rendered with Redoc at `GET /docs` (raw spec at `GET /docs/openapi.yaml`).
 - **Data dumpers** that scrape or fetch data from Vmedis and persist it to Postgres/SQLite.
 - **Vmedis session management** — session tokens are stored in the database and kept alive by a refresher job.
-- **Kafka pipeline** — drug updates are published as protobuf messages and a consumer re-fetches full drug details from Vmedis.
+- **Drug refresh queue** — dumps enqueue the drugs they saw change in a Postgres table, and a consumer re-fetches their full details from Vmedis.
 - **Backend-driven UI** — `/api/v2` endpoints return display-ready UI components (tables, forms, option lists) built with the [`cui`](cui) (common UI) package, so frontends can render them generically without domain logic.
 - **Role-based responses** — users are identified by an `X-Email` header and mapped to `admin`, `staff`, `reseller`, or `guest` roles; `/api/v2` endpoints tailor their output to the caller's role.
 - **Reports** — e.g. monthly sales/procurement reports emailed to IQVIA as Excel attachments.
@@ -20,8 +20,7 @@ All times use the `Asia/Jakarta` timezone with the `id_ID` locale.
 
 - Go 1.24+
 - Redis (response caching and token/user caches)
-- Optional: PostgreSQL (falls back to SQLite when `postgres_dsn` is not set)
-- Optional: Kafka (only needed for the drug update pipeline)
+- Optional: PostgreSQL (falls back to SQLite when `postgres_dsn` is not set; the drug refresh consumer then polls instead of using `LISTEN`)
 
 ### Configuration
 
@@ -37,8 +36,6 @@ Copy [`config/config.yaml.example`](config/config.yaml.example) to `config/confi
 base_url: "https://xxx.vmedis.com"   # your Vmedis instance
 sqlite_path: "data/db.sqlite"        # or set postgres_dsn instead
 redis_address: "localhost:6379"
-kafka_brokers:
-  - "localhost:9092"
 ```
 
 ### Run
@@ -57,7 +54,7 @@ go run . shifts dump
 # Keep Vmedis session tokens fresh
 go run . tokens refresh
 
-# Run the updated-drugs Kafka consumer
+# Run the drug refresh consumer
 go run . drugs run-updated-drugs-consumer
 
 # Send last month's report to IQVIA
@@ -99,7 +96,6 @@ See [`docs/openapi.yaml`](docs/openapi.yaml) for the complete, authoritative spe
 ```bash
 go build ./...    # build
 go test ./...     # test
-make protoc       # regenerate Kafka protobuf code from kafkapb/*.proto
 ```
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/); pushes to `main` automatically create semver tags, update [`CHANGELOG.md`](CHANGELOG.md), publish the Docker image, and trigger deployment via GitHub Actions.

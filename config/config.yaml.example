@@ -22,9 +22,6 @@ redis_db: 0
 redis_sentinel_mode: true
 redis_sentinel_master_name: myprimary
 
-kafka_brokers:
-    - "localhost:9092"
-
 email:
   smtp_address: "smtp.example.com:567"
   smtp_username: ""

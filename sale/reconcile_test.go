@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/turfaa/vmedis-proxy-api/database"
-	"github.com/turfaa/vmedis-proxy-api/kafkapb"
+	"github.com/turfaa/vmedis-proxy-api/drug"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
-type nopDrugProducer struct{}
+type nopDrugQueue struct{}
 
-func (nopDrugProducer) ProduceUpdatedDrugByVmedisCode(context.Context, []*kafkapb.UpdatedDrugByVmedisCode) error {
+func (nopDrugQueue) EnqueueRefreshByVmedisCode(context.Context, []drug.RefreshByVmedisCode) error {
 	return nil
 }
 
@@ -29,7 +29,7 @@ func TestSoftDeleteSalesMissingFromVmedis(t *testing.T) {
 		t.Fatalf("open database: %v", err)
 	}
 
-	service := NewService(db, nil, nil, nopDrugProducer{})
+	service := NewService(db, nil, nil, nopDrugQueue{})
 
 	date := time.Date(2026, 8, 7, 0, 0, 0, 0, time.Local)
 	soldAt := date.Add(10 * time.Hour)

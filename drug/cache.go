@@ -10,11 +10,12 @@ import (
 )
 
 const (
-	drugsKey                            = "drug:drugs"
-	drugDetailsByVmedisCodeProcessedKey = "drug:drug-details-by-vmedis-code-processed:%s"
-	drugDetailsByVmedisIDProcessedKey   = "drug-details-by-vmedis-id-processed:%s"
+	drugsKey = "drug:drugs"
+	// The key name predates the queue, when request keys were marked after
+	// the Kafka consumer processed them; keeping it carries the marks over.
+	drugDetailsByVmedisCodeQueuedKey = "drug:drug-details-by-vmedis-code-processed:%s"
 
-	processedKeysExpiry = 30 * 24 * time.Hour
+	queuedKeysExpiry = 30 * 24 * time.Hour
 )
 
 type Cache struct {
@@ -48,39 +49,38 @@ func (c *Cache) SetDrugs(ctx context.Context, drugs []Drug, ttl time.Duration) e
 	return nil
 }
 
-func (c *Cache) HasDrugDetailsByVmedisCodeProcessed(ctx context.Context, requestKey string) (bool, error) {
-	redisKey := fmt.Sprintf(drugDetailsByVmedisCodeProcessedKey, requestKey)
-	res, err := c.redis.Exists(ctx, redisKey).Result()
-	if err != nil {
-		return false, fmt.Errorf("failed to check if %s exists in redis: %w", redisKey, err)
+// UnqueuedVmedisCodeRequestKeys returns the request keys that were never
+// enqueued, so a sale, procurement or stock opname that later dumps read again
+// refreshes its drugs once, not every time it is read.
+func (c *Cache) UnqueuedVmedisCodeRequestKeys(ctx context.Context, requestKeys []string) ([]string, error) {
+	pipe := c.redis.Pipeline()
+	cmds := make([]*redis.IntCmd, len(requestKeys))
+	for i, requestKey := range requestKeys {
+		cmds[i] = pipe.Exists(ctx, fmt.Sprintf(drugDetailsByVmedisCodeQueuedKey, requestKey))
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, fmt.Errorf("check %d queued request keys in redis: %w", len(requestKeys), err)
 	}
 
-	return res > 0, nil
-}
-
-func (c *Cache) MarkDrugDetailsByVmedisCodeProcessed(ctx context.Context, requestKey string) error {
-	redisKey := fmt.Sprintf(drugDetailsByVmedisCodeProcessedKey, requestKey)
-	if err := c.redis.SetEx(ctx, redisKey, time.Now(), processedKeysExpiry).Err(); err != nil {
-		return fmt.Errorf("failed to set %s in redis: %w", redisKey, err)
+	var unqueued []string
+	for i, cmd := range cmds {
+		if cmd.Val() == 0 {
+			unqueued = append(unqueued, requestKeys[i])
+		}
 	}
 
-	return nil
+	return unqueued, nil
 }
 
-func (c *Cache) HasDrugDetailsByVmedisIDProcessed(ctx context.Context, requestKey string) (bool, error) {
-	redisKey := fmt.Sprintf(drugDetailsByVmedisIDProcessedKey, requestKey)
-	res, err := c.redis.Exists(ctx, redisKey).Result()
-	if err != nil {
-		return false, fmt.Errorf("failed to check if %s exists in redis: %w", redisKey, err)
+// MarkVmedisCodeRequestKeysQueued records that the request keys were enqueued.
+func (c *Cache) MarkVmedisCodeRequestKeysQueued(ctx context.Context, requestKeys []string) error {
+	now := time.Now()
+	pipe := c.redis.Pipeline()
+	for _, requestKey := range requestKeys {
+		pipe.SetEx(ctx, fmt.Sprintf(drugDetailsByVmedisCodeQueuedKey, requestKey), now, queuedKeysExpiry)
 	}
-
-	return res > 0, nil
-}
-
-func (c *Cache) MarkDrugDetailsByVmedisIDProcessed(ctx context.Context, requestKey string) error {
-	redisKey := fmt.Sprintf(drugDetailsByVmedisIDProcessedKey, requestKey)
-	if err := c.redis.SetEx(ctx, redisKey, time.Now(), processedKeysExpiry).Err(); err != nil {
-		return fmt.Errorf("failed to set %s in redis: %w", redisKey, err)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return fmt.Errorf("mark %d request keys queued in redis: %w", len(requestKeys), err)
 	}
 
 	return nil

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/segmentio/kafka-go"
 	"github.com/spf13/viper"
 	"golang.org/x/time/rate"
 	"gorm.io/gorm"
@@ -40,8 +39,7 @@ var (
 	vmedisClient       atomic.Pointer[vmedisv1.Client]
 	vmedisV2Client     atomic.Pointer[vmedisv2.Client]
 	redisClient        atomic.Pointer[redis.UniversalClient]
-	drugProducer       atomic.Pointer[drug.Producer]
-	kafkaWriter        atomic.Pointer[kafka.Writer]
+	drugRefreshQueue   atomic.Pointer[drug.Queue]
 	tokenProvider      atomic.Pointer[token2.Provider]
 	vmedisRateLimiter  atomic.Pointer[rate.Limiter]
 	tokenRefresher     atomic.Pointer[token2.Refresher]
@@ -194,37 +192,18 @@ func getRedisClient() redis.UniversalClient {
 	return newClient
 }
 
-func getDrugProducer() *drug.Producer {
-	if val := drugProducer.Load(); val != nil {
+func getDrugRefreshQueue() *drug.Queue {
+	if val := drugRefreshQueue.Load(); val != nil {
 		return val
 	}
 
-	newProducer := drug.NewProducer(getKafkaWriter())
+	newQueue := drug.NewQueue(getDatabase(), drug.NewCache(getRedisClient()))
 
-	if !drugProducer.CompareAndSwap(nil, newProducer) {
-		return drugProducer.Load()
+	if !drugRefreshQueue.CompareAndSwap(nil, newQueue) {
+		return drugRefreshQueue.Load()
 	}
 
-	return newProducer
-}
-
-func getKafkaWriter() *kafka.Writer {
-	if val := kafkaWriter.Load(); val != nil {
-		return val
-	}
-
-	newWriter := &kafka.Writer{
-		Addr:         kafka.TCP(viper.GetStringSlice("kafka_brokers")...),
-		Balancer:     &kafka.LeastBytes{},
-		RequiredAcks: kafka.RequireOne,
-		Compression:  kafka.Snappy,
-	}
-
-	if !kafkaWriter.CompareAndSwap(nil, newWriter) {
-		return kafkaWriter.Load()
-	}
-
-	return newWriter
+	return newQueue
 }
 
 func getTokenProvider() *token2.Provider {
@@ -281,7 +260,6 @@ func getDrugService() *drug.Service {
 		getRedisClient(),
 		getDatabase(),
 		getVmedisV2Client(),
-		getKafkaWriter(),
 	)
 
 	if !drugService.CompareAndSwap(nil, newService) {
@@ -314,7 +292,7 @@ func getProcurementService() *procurement.Service {
 		getDatabase(),
 		getRedisClient(),
 		getVmedisV2Client(),
-		getDrugProducer(),
+		getDrugRefreshQueue(),
 		getDrugDatabase(),
 	)
 
@@ -334,7 +312,7 @@ func getSaleService() *sale.Service {
 		getDatabase(),
 		getVmedisV2Client(),
 		getDrugService(),
-		getDrugProducer(),
+		getDrugRefreshQueue(),
 	)
 
 	if !saleService.CompareAndSwap(nil, newService) {
@@ -381,7 +359,7 @@ func getStockOpnameService() *stockopname.Service {
 	newService := stockopname.NewService(
 		getDatabase(),
 		getVmedisV2Client(),
-		getDrugProducer(),
+		getDrugRefreshQueue(),
 	)
 
 	if !stockOpnameService.CompareAndSwap(nil, newService) {

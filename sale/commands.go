@@ -17,9 +17,9 @@ func DumpSalesBetweenDatesFromVmedisToDB(
 	db *gorm.DB,
 	vmedisClient *vmedisv2.Client,
 	drugsGetter DrugsGetter,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 ) {
-	service := NewService(db, vmedisClient, drugsGetter, drugProducer)
+	service := NewService(db, vmedisClient, drugsGetter, drugQueue)
 
 	if err := service.DumpSalesBetweenDatesFromVmedisToDB(ctx, startDate, endDate); err != nil {
 		log.Fatalf("DumpSalesBetweenDatesFromVmedisToDB: %s", err)
@@ -33,9 +33,9 @@ func ReconcileSalesBetweenDatesWithVmedis(
 	db *gorm.DB,
 	vmedisClient *vmedisv2.Client,
 	drugsGetter DrugsGetter,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 ) {
-	service := NewService(db, vmedisClient, drugsGetter, drugProducer)
+	service := NewService(db, vmedisClient, drugsGetter, drugQueue)
 
 	if err := service.ReconcileSalesBetweenDatesWithVmedis(ctx, startDate, endDate); err != nil {
 		log.Fatalf("ReconcileSalesBetweenDatesWithVmedis: %s", err)
@@ -47,9 +47,9 @@ func DumpTodaySalesStatisticsFromVmedisToDB(
 	db *gorm.DB,
 	vmedisClient *vmedisv2.Client,
 	drugsGetter DrugsGetter,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 ) {
-	service := NewService(db, vmedisClient, drugsGetter, drugProducer)
+	service := NewService(db, vmedisClient, drugsGetter, drugQueue)
 
 	if err := service.DumpTodaySalesStatisticsFromVmedisToDB(ctx); err != nil {
 		log.Fatalf("Failed to dump today's sales statistics from Vmedis to DB: %s", err)

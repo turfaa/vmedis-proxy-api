@@ -88,6 +88,7 @@ func AutoMigrate(db *gorm.DB) error {
 		models.PurchaseOrderItem{},
 		models.PurchaseOrderSequence{},
 		models.JournalEntryRequest{},
+		models.DrugRefreshJob{},
 	}
 
 	for _, model := range availableModels {

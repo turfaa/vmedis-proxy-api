@@ -25,7 +25,7 @@ var stockOpnamesCommands = []commandWithInit{
 					endTime,
 					getDatabase(),
 					getVmedisV2Client(),
-					getDrugProducer(),
+					getDrugRefreshQueue(),
 				)
 			},
 		},

@@ -27,7 +27,7 @@ var procurementsCommands = []commandWithInit{
 					getDatabase(),
 					getRedisClient(),
 					getVmedisV2Client(),
-					getDrugProducer(),
+					getDrugRefreshQueue(),
 					drug.NewDatabase(getDatabase()),
 				)
 			},
@@ -50,7 +50,7 @@ var procurementsCommands = []commandWithInit{
 					getDatabase(),
 					getRedisClient(),
 					getVmedisV2Client(),
-					getDrugProducer(),
+					getDrugRefreshQueue(),
 					drug.NewDatabase(getDatabase()),
 				)
 			},
@@ -69,7 +69,7 @@ var procurementsCommands = []commandWithInit{
 					getDatabase(),
 					getRedisClient(),
 					getVmedisV2Client(),
-					getDrugProducer(),
+					getDrugRefreshQueue(),
 					drug.NewDatabase(getDatabase()),
 				)
 			},

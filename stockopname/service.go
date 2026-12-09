@@ -9,15 +9,15 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/turfaa/vmedis-proxy-api/kafkapb"
+	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
 type Service struct {
-	db           *Database
-	vmedis       *vmedisv2.Client
-	drugProducer UpdatedDrugProducer
+	db        *Database
+	vmedis    *vmedisv2.Client
+	drugQueue DrugRefreshQueue
 }
 
 func (s *Service) GetStockOpnamesBetweenTime(ctx context.Context, from, to time.Time) ([]StockOpname, error) {
@@ -152,29 +152,29 @@ func (s *Service) DumpStockOpnamesBetweenDatesFromVmedisToDB(ctx context.Context
 	telemetry.Println(ctx, "Done upserting stock opnames to DB")
 
 	ids := VmedisStockOpnameIDs(stockOpnames)
-	kafkaMessages := make([]*kafkapb.UpdatedDrugByVmedisCode, 0, len(stockOpnames))
+	refreshes := make([]drug.RefreshByVmedisCode, 0, len(stockOpnames))
 	for i, so := range stockOpnames {
-		kafkaMessages = append(kafkaMessages, &kafkapb.UpdatedDrugByVmedisCode{
+		refreshes = append(refreshes, drug.RefreshByVmedisCode{
 			RequestKey: fmt.Sprintf("stock-opname:%s:%s", ids[i], so.DrugCode),
 			VmedisCode: so.DrugCode,
 		})
 	}
 
-	telemetry.Printf(ctx, "Producing %d updated drugs kafka messages", len(kafkaMessages))
-	if err := s.drugProducer.ProduceUpdatedDrugByVmedisCode(ctx, kafkaMessages); err != nil {
-		telemetry.Printf(ctx, "Error producing updated drugs: %s", err)
+	telemetry.Printf(ctx, "Enqueueing %d drug refreshes", len(refreshes))
+	if err := s.drugQueue.EnqueueRefreshByVmedisCode(ctx, refreshes); err != nil {
+		telemetry.Printf(ctx, "Error enqueueing drug refreshes: %s", err)
 	} else {
-		telemetry.Printf(ctx, "Produced %d updated drugs kafka messages", len(kafkaMessages))
+		telemetry.Printf(ctx, "Enqueued %d drug refreshes", len(refreshes))
 	}
 
 	telemetry.Println(ctx, "Done dumping stock opnames")
 	return nil
 }
 
-func NewService(db *gorm.DB, vmedisClient *vmedisv2.Client, drugProducer UpdatedDrugProducer) *Service {
+func NewService(db *gorm.DB, vmedisClient *vmedisv2.Client, drugQueue DrugRefreshQueue) *Service {
 	return &Service{
-		db:           NewDatabase(db),
-		vmedis:       vmedisClient,
-		drugProducer: drugProducer,
+		db:        NewDatabase(db),
+		vmedis:    vmedisClient,
+		drugQueue: drugQueue,
 	}
 }

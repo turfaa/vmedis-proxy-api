@@ -16,9 +16,9 @@ func DumpStockOpnamesBetweenDates(
 	endDate time.Time,
 	db *gorm.DB,
 	vmedisClient *vmedisv2.Client,
-	drugProducer UpdatedDrugProducer,
+	drugQueue DrugRefreshQueue,
 ) {
-	service := NewService(db, vmedisClient, drugProducer)
+	service := NewService(db, vmedisClient, drugQueue)
 
 	if err := service.DumpStockOpnamesBetweenDatesFromVmedisToDB(ctx, startDate, endDate); err != nil {
 		log.Fatalf("DumpStockOpnamesBetweenDatesFromVmedisToDB: %s", err)
