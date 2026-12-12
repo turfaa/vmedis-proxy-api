@@ -317,6 +317,18 @@ func (s *Service) CreateFile(ctx context.Context, req CreateFileRequest, email s
 		return FileContent{}, err
 	}
 
+	var payeeIDs []uint
+	for _, t := range req.Transfers {
+		if t.PayeeID != nil && !slices.Contains(payeeIDs, *t.PayeeID) {
+			payeeIDs = append(payeeIDs, *t.PayeeID)
+		}
+	}
+
+	payees, err := s.db.GetPayees(ctx, payeeIDs)
+	if err != nil {
+		return FileContent{}, err
+	}
+
 	var problems []Problem
 	if valueDateProblem != nil {
 		problems = append(problems, *valueDateProblem)
@@ -335,7 +347,7 @@ func (s *Service) CreateFile(ctx context.Context, req CreateFileRequest, email s
 	lines := make([]line, 0, len(req.Transfers))
 	var saves []accountSave
 	for i, t := range req.Transfers {
-		l, save, transferProblems := s.validateTransfer(i, t, byID, info)
+		l, save, transferProblems := s.validateTransfer(i, t, byID, info, payees)
 		problems = append(problems, transferProblems...)
 		lines = append(lines, l)
 		if save != nil {
@@ -480,7 +492,7 @@ func checkInvoices(transfers []TransferInput, byID map[int]vmedisv2.Debt) []Chan
 // validateTransfer checks one transfer and builds its line, and the account
 // to save with the file, if any. The line is only usable when there are no
 // problems.
-func (s *Service) validateTransfer(index int, t TransferInput, byID map[int]vmedisv2.Debt, info supplierInfo) (line, *accountSave, []Problem) {
+func (s *Service) validateTransfer(index int, t TransferInput, byID map[int]vmedisv2.Debt, info supplierInfo, payees map[uint]models.DebtPaymentPayee) (line, *accountSave, []Problem) {
 	var problems []Problem
 	problem := func(field, message string) {
 		problems = append(problems, Problem{Index: index, Field: field, Message: message})
@@ -512,14 +524,32 @@ func (s *Service) validateTransfer(index int, t TransferInput, byID map[int]vmed
 		problem("invoices", "pilih minimal satu faktur")
 	case !t.Manual && t.SupplierVmedisID == nil:
 		problem("supplierVmedisId", "supplier wajib diisi")
+	case t.PayeeID != nil && (!t.Manual || t.SupplierVmedisID != nil):
+		problem("payeeId", "penerima tersimpan hanya untuk transfer manual tanpa supplier")
 	}
 
 	tr.Manual = t.Manual
 	tr.SupplierVmedisID = t.SupplierVmedisID
 	tr.OutstandingTotal = sumOutstanding(invoices)
 
+	// The saved payee, if any.
+	var (
+		payee      models.DebtPaymentPayee
+		savedPayee = t.PayeeID != nil && t.SupplierVmedisID == nil
+	)
+	if savedPayee {
+		var ok bool
+		if payee, ok = payees[*t.PayeeID]; !ok {
+			problem("payeeId", fmt.Sprintf("penerima tersimpan %d tidak ditemukan", *t.PayeeID))
+		}
+		tr.PayeeID = t.PayeeID
+	}
+
 	// The payee.
 	switch {
+	case savedPayee:
+		tr.PayeeName = payee.Name
+
 	case t.SupplierVmedisID != nil:
 		name := supplierName(*t.SupplierVmedisID, invoices, info)
 		if name == "" {
@@ -546,6 +576,9 @@ func (s *Service) validateTransfer(index int, t TransferInput, byID map[int]vmed
 		switch {
 		case t.SupplierVmedisID == nil:
 			tr.AccountSource = models.DebtPaymentAccountManual
+			if savedPayee {
+				tr.AccountSource = models.DebtPaymentAccountOneTime
+			}
 			if t.SaveBankAccount {
 				problem("saveBankAccount", "rekening hanya bisa disimpan untuk supplier")
 			}
@@ -562,6 +595,10 @@ func (s *Service) validateTransfer(index int, t TransferInput, byID map[int]vmed
 			problem("bankAccount", "rekening supplier ini belum pernah diisi")
 		}
 		account = snapshotOf(saved)
+		tr.AccountSource = models.DebtPaymentAccountSaved
+
+	case savedPayee:
+		account = payeeSnapshotOf(payee)
 		tr.AccountSource = models.DebtPaymentAccountSaved
 
 	default:
@@ -718,6 +755,71 @@ func (s *Service) PutBankAccount(ctx context.Context, supplierID int, in BankAcc
 	return s.GetBankAccount(ctx, supplierID)
 }
 
+// ListPayees returns the saved payees, ordered by name.
+func (s *Service) ListPayees(ctx context.Context) ([]Payee, error) {
+	rows, err := s.db.ListPayees(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	payees := make([]Payee, len(rows))
+	for i, p := range rows {
+		payees[i] = payeeOf(p)
+	}
+
+	return payees, nil
+}
+
+// CreatePayee saves a new payee.
+func (s *Service) CreatePayee(ctx context.Context, in PayeeInput, email string) (Payee, error) {
+	return s.savePayee(ctx, 0, in, email)
+}
+
+// UpdatePayee changes a saved payee's name or account.
+func (s *Service) UpdatePayee(ctx context.Context, id uint, in PayeeInput, email string) (Payee, error) {
+	return s.savePayee(ctx, id, in, email)
+}
+
+func (s *Service) savePayee(ctx context.Context, id uint, in PayeeInput, email string) (Payee, error) {
+	name := strings.Join(strings.Fields(in.Name), " ")
+	account, problems := validateBankAccount(-1, in.BankAccount)
+	switch {
+	case name == "":
+		problems = append(problems, Problem{Index: -1, Field: "name", Message: "nama penerima wajib diisi"})
+	case len(name) > 100:
+		problems = append(problems, Problem{Index: -1, Field: "name", Message: "nama penerima maksimal 100 karakter"})
+	}
+	if len(problems) > 0 {
+		return Payee{}, &ValidationError{Problems: problems}
+	}
+
+	payee := models.DebtPaymentPayee{
+		ID:             id,
+		Name:           name,
+		NameKey:        strings.ToLower(name),
+		BankBIC:        account.BankBIC,
+		AccountNumber:  account.AccountNumber,
+		AccountName:    account.AccountName,
+		CreatedByEmail: email,
+		UpdatedByEmail: email,
+	}
+
+	if err := s.db.SavePayee(ctx, &payee); err != nil {
+		if errors.Is(err, errPayeeNameTaken) {
+			return Payee{}, &ValidationError{Problems: []Problem{{
+				Index:   -1,
+				Field:   "name",
+				Message: fmt.Sprintf("penerima bernama %q sudah tersimpan; pilih dari penerima tersimpan", name),
+			}}}
+		}
+		return Payee{}, err
+	}
+
+	slog.InfoContext(ctx, "debt payment payee saved", "payee_id", payee.ID, "created", id == 0, "email", email)
+
+	return payeeOf(payee), nil
+}
+
 // ListFiles returns a page of the files.
 func (s *Service) ListFiles(ctx context.Context, filter ListFilter) (ListResponse, error) {
 	if filter.Page < 1 {
@@ -763,6 +865,7 @@ func (s *Service) GetFile(ctx context.Context, id uint) (FileDetail, error) {
 		ft := FileTransfer{
 			Position:    t.Position,
 			CustomerRef: t.CustomerRef,
+			PayeeID:     t.PayeeID,
 			Manual:      t.Manual,
 			PayeeName:   t.PayeeName,
 			BankAccount: BankAccount{
@@ -933,6 +1036,21 @@ func debtOf(d vmedisv2.Debt, earlier []EarlierFile) Debt {
 
 func snapshotOf(a models.SupplierBankAccount) models.BankAccountSnapshot {
 	return models.BankAccountSnapshot{BankBIC: a.BankBIC, AccountNumber: a.AccountNumber, AccountName: a.AccountName}
+}
+
+func payeeSnapshotOf(p models.DebtPaymentPayee) models.BankAccountSnapshot {
+	return models.BankAccountSnapshot{BankBIC: p.BankBIC, AccountNumber: p.AccountNumber, AccountName: p.AccountName}
+}
+
+func payeeOf(p models.DebtPaymentPayee) Payee {
+	return Payee{
+		ID:             p.ID,
+		Name:           p.Name,
+		BankAccount:    *bankAccountOf(payeeSnapshotOf(p)),
+		CreatedAt:      p.CreatedAt,
+		UpdatedAt:      p.UpdatedAt,
+		UpdatedByEmail: p.UpdatedByEmail,
+	}
 }
 
 func bankAccountOf(a models.BankAccountSnapshot) *BankAccount {

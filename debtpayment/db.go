@@ -381,3 +381,84 @@ func (d *Database) ListCreators(ctx context.Context) ([]string, error) {
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
+
+// ListPayees returns the saved payees, ordered by name.
+func (d *Database) ListPayees(ctx context.Context) ([]models.DebtPaymentPayee, error) {
+	var rows []models.DebtPaymentPayee
+	if err := d.dbCtx(ctx).Order("name_key").Order("id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list debt payment payees: %w", err)
+	}
+
+	return rows, nil
+}
+
+// GetPayees returns the saved payees with the IDs, by ID.
+func (d *Database) GetPayees(ctx context.Context, ids []uint) (map[uint]models.DebtPaymentPayee, error) {
+	payees := make(map[uint]models.DebtPaymentPayee, len(ids))
+	if len(ids) == 0 {
+		return payees, nil
+	}
+
+	var rows []models.DebtPaymentPayee
+	if err := d.dbCtx(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("get debt payment payees: %w", err)
+	}
+
+	for _, p := range rows {
+		payees[p.ID] = p
+	}
+
+	return payees, nil
+}
+
+// errPayeeNameTaken is returned when another payee already has the name.
+var errPayeeNameTaken = errors.New("payee name taken")
+
+// SavePayee creates the payee, or updates it when its ID is set. A name
+// another payee has, ignoring case, returns errPayeeNameTaken; an unknown ID
+// returns ErrPayeeNotFound.
+func (d *Database) SavePayee(ctx context.Context, payee *models.DebtPaymentPayee) error {
+	return d.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
+		var taken int64
+		if err := tx.Model(&models.DebtPaymentPayee{}).
+			Where("name_key = ? AND id <> ?", payee.NameKey, payee.ID).
+			Count(&taken).
+			Error; err != nil {
+			return fmt.Errorf("check debt payment payee name: %w", err)
+		}
+		if taken > 0 {
+			return errPayeeNameTaken
+		}
+
+		if payee.ID == 0 {
+			if err := tx.Create(payee).Error; err != nil {
+				return fmt.Errorf("create debt payment payee: %w", err)
+			}
+			return nil
+		}
+
+		var existing models.DebtPaymentPayee
+		if err := tx.Take(&existing, payee.ID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("payee %d: %w", payee.ID, ErrPayeeNotFound)
+			}
+			return fmt.Errorf("get debt payment payee %d: %w", payee.ID, err)
+		}
+
+		if err := tx.Model(&existing).Updates(map[string]any{
+			"name":             payee.Name,
+			"name_key":         payee.NameKey,
+			"bank_bic":         payee.BankBIC,
+			"account_number":   payee.AccountNumber,
+			"account_name":     payee.AccountName,
+			"updated_by_email": payee.UpdatedByEmail,
+		}).Error; err != nil {
+			return fmt.Errorf("update debt payment payee %d: %w", payee.ID, err)
+		}
+
+		if err := tx.Take(payee, payee.ID).Error; err != nil {
+			return fmt.Errorf("reload debt payment payee %d: %w", payee.ID, err)
+		}
+		return nil
+	})
+}

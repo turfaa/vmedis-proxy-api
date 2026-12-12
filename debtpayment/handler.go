@@ -202,6 +202,57 @@ func (h *ApiHandler) PutBankAccount(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
+// ListPayees handles requests for the saved payees of manual transfers.
+func (h *ApiHandler) ListPayees(c *gin.Context) {
+	res, err := h.service.ListPayees(c.Request.Context())
+	if err != nil {
+		h.writeError(c, "failed to list payees", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, res)
+}
+
+// CreatePayee handles requests to save a new payee.
+func (h *ApiHandler) CreatePayee(c *gin.Context) {
+	var req PayeeInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.writeError(c, "invalid request", &BadRequestError{Message: fmt.Sprintf("permintaan tidak valid: %s", err)})
+		return
+	}
+
+	res, err := h.service.CreatePayee(c.Request.Context(), req, auth.FromGinContext(c).Email)
+	if err != nil {
+		h.writeError(c, "failed to save payee", err)
+		return
+	}
+
+	c.JSON(http.StatusCreated, res)
+}
+
+// UpdatePayee handles requests to change a saved payee.
+func (h *ApiHandler) UpdatePayee(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		h.writeError(c, "invalid payee id", &BadRequestError{Message: "id penerima tidak valid"})
+		return
+	}
+
+	var req PayeeInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.writeError(c, "invalid request", &BadRequestError{Message: fmt.Sprintf("permintaan tidak valid: %s", err)})
+		return
+	}
+
+	res, err := h.service.UpdatePayee(c.Request.Context(), uint(id), req, auth.FromGinContext(c).Email)
+	if err != nil {
+		h.writeError(c, "failed to save payee", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, res)
+}
+
 func (h *ApiHandler) writeFile(c *gin.Context, status int, file FileContent) {
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, file.Filename))
 	c.Header("Cache-Control", "no-store")
@@ -255,6 +306,9 @@ func (h *ApiHandler) writeError(c *gin.Context, message string, err error) {
 
 	case errors.Is(err, ErrVmedis):
 		c.JSON(http.StatusBadGateway, gin.H{"error": strings.SplitN(err.Error(), ": ", 2)[0]})
+
+	case errors.Is(err, ErrPayeeNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": ErrPayeeNotFound.Error()})
 
 	case errors.Is(err, ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "file tidak ditemukan"})

@@ -45,6 +45,8 @@ var (
 	ErrVmedis = errors.New("gagal mengambil data hutang dari Vmedis")
 	// ErrNotFound is returned when a file does not exist.
 	ErrNotFound = errors.New("not found")
+	// ErrPayeeNotFound is returned when a saved payee does not exist.
+	ErrPayeeNotFound = errors.New("penerima tersimpan tidak ditemukan")
 	// ErrCorrupt is returned when a stored file no longer matches its hash.
 	ErrCorrupt = errors.New("isi file tidak cocok dengan SHA-256 yang disimpan")
 )
@@ -225,16 +227,20 @@ type TransferInput struct {
 	// SupplierVmedisID is required unless Manual is set.
 	SupplierVmedisID *int `json:"supplierVmedisId"`
 	// Manual is a transfer not paying vmedis invoices. Its payee is the
-	// supplier, or PayeeName with BankAccount when there is no supplier.
-	Manual    bool   `json:"manual"`
+	// supplier, the saved payee PayeeID, or else PayeeName with BankAccount.
+	Manual bool `json:"manual"`
+	// PayeeID is a saved payee, paid to its saved account unless
+	// BankAccount is set. Only for a manual transfer with no supplier.
+	PayeeID   *uint  `json:"payeeId"`
 	PayeeName string `json:"payeeName"`
 	// Invoices are paid by the transfer; empty for a manual one.
 	Invoices []InvoiceInput `json:"invoices"`
 	// Amount is a whole number of rupiah.
 	Amount decimal.Decimal `json:"amount"`
 	Remark string          `json:"remark"`
-	// BankAccount, when set, replaces the supplier's saved account: for this
-	// transfer only, or permanently when SaveBankAccount is set.
+	// BankAccount, when set, replaces the supplier's or saved payee's
+	// account for this transfer only, or the supplier's permanently when
+	// SaveBankAccount is set.
 	BankAccount     *BankAccountInput `json:"bankAccount"`
 	SaveBankAccount bool              `json:"saveBankAccount"`
 }
@@ -306,9 +312,11 @@ type FileTransfer struct {
 	Position    int          `json:"position"`
 	CustomerRef string       `json:"customerRef"`
 	Supplier    *SupplierRef `json:"supplier"`
-	Manual      bool         `json:"manual"`
-	PayeeName   string       `json:"payeeName"`
-	BankAccount BankAccount  `json:"bankAccount"`
+	// PayeeID is the saved payee of a manual transfer, or nil.
+	PayeeID     *uint       `json:"payeeId"`
+	Manual      bool        `json:"manual"`
+	PayeeName   string      `json:"payeeName"`
+	BankAccount BankAccount `json:"bankAccount"`
 	// AccountSource is "saved", "one_time" or "manual".
 	AccountSource    string          `json:"accountSource"`
 	Amount           decimal.Decimal `json:"amount"`
@@ -342,4 +350,20 @@ type SupplierBankAccountResponse struct {
 	BankAccount       *BankAccount        `json:"bankAccount"`
 	VmedisAccountHint string              `json:"vmedisAccountHint"`
 	Changes           []BankAccountChange `json:"changes"`
+}
+
+// Payee is a saved payee of manual transfers who is not a supplier.
+type Payee struct {
+	ID             uint        `json:"id"`
+	Name           string      `json:"name"`
+	BankAccount    BankAccount `json:"bankAccount"`
+	CreatedAt      time.Time   `json:"createdAt"`
+	UpdatedAt      time.Time   `json:"updatedAt"`
+	UpdatedByEmail string      `json:"updatedByEmail"`
+}
+
+// PayeeInput saves a payee.
+type PayeeInput struct {
+	Name        string           `json:"name"`
+	BankAccount BankAccountInput `json:"bankAccount"`
 }

@@ -47,6 +47,27 @@ type SupplierBankAccountChange struct {
 	DebtPaymentFileID *uint
 }
 
+// DebtPaymentPayee is a saved payee of manual transfers who is not a
+// supplier, with the account they are paid to. Its name is unique, ignoring
+// case.
+type DebtPaymentPayee struct {
+	ID        uint      `gorm:"primarykey"`
+	CreatedAt time.Time `gorm:"not null"`
+	UpdatedAt time.Time `gorm:"not null"`
+
+	Name string `gorm:"not null"`
+	// NameKey is Name in lower case, unique.
+	NameKey string `gorm:"uniqueIndex;not null"`
+
+	BankBIC       string `gorm:"not null"`
+	AccountNumber string `gorm:"not null"`
+	AccountName   string `gorm:"not null"`
+
+	CreatedByEmail string `gorm:"not null"`
+	// UpdatedByEmail is the login account of the last change.
+	UpdatedByEmail string `gorm:"not null"`
+}
+
 // DebtPaymentFile is an OCBC BI-FAST upload file paying supplier debts
 // (pembayaran hutang). It keeps the exact bytes it was downloaded with, so a
 // re-download is identical. Files are never edited or deleted.
@@ -92,12 +113,13 @@ type DebtPaymentSequence struct {
 
 // Where the account of a debt payment transfer came from.
 const (
-	// DebtPaymentAccountSaved is the supplier's saved account, including one
-	// saved permanently while making the file.
+	// DebtPaymentAccountSaved is the supplier's or saved payee's saved
+	// account, including one saved permanently while making the file.
 	DebtPaymentAccountSaved = "saved"
 	// DebtPaymentAccountOneTime is an account typed for this transfer only.
 	DebtPaymentAccountOneTime = "one_time"
-	// DebtPaymentAccountManual is the account of a free payee, not a supplier.
+	// DebtPaymentAccountManual is the account of a payee typed for this
+	// transfer only, not a supplier nor a saved payee.
 	DebtPaymentAccountManual = "manual"
 )
 
@@ -114,6 +136,9 @@ type DebtPaymentTransfer struct {
 
 	// SupplierVmedisID is nil for a payee that is not a supplier.
 	SupplierVmedisID *int `gorm:"index"`
+	// PayeeID is the saved payee (DebtPaymentPayee) of a manual transfer, nil
+	// for a supplier or a payee typed for this transfer only.
+	PayeeID *uint `gorm:"index"`
 	// Manual is set for a transfer not paying Vmedis invoices.
 	Manual    bool   `gorm:"not null"`
 	PayeeName string `gorm:"not null"`

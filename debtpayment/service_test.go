@@ -623,3 +623,113 @@ func assertNoFiles(t *testing.T, env *testEnv) {
 		t.Errorf("%d files were stored", count)
 	}
 }
+
+func TestSavedPayees(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	payee, err := env.service.CreatePayee(ctx, PayeeInput{
+		Name:        "  Tukang   Servis AC ",
+		BankAccount: BankAccountInput{BankBIC: "BRINIDJA", AccountNumber: "5555", AccountName: "budi"},
+	}, "staff@example.com")
+	if err != nil {
+		t.Fatalf("CreatePayee: %v", err)
+	}
+	if payee.ID == 0 || payee.Name != "Tukang Servis AC" || payee.BankAccount.AccountName != "BUDI" || payee.BankAccount.BankName == "" {
+		t.Errorf("payee = %+v", payee)
+	}
+
+	// The name is unique, ignoring case.
+	_, err = env.service.CreatePayee(ctx, PayeeInput{
+		Name:        "tukang servis ac",
+		BankAccount: BankAccountInput{BankBIC: "CENAIDJA", AccountNumber: "1", AccountName: "X"},
+	}, "staff@example.com")
+	var validation *ValidationError
+	if !errors.As(err, &validation) || validation.Problems[0].Field != "name" {
+		t.Errorf("duplicate name: err = %v", err)
+	}
+
+	// An invalid account is refused.
+	if _, err := env.service.CreatePayee(ctx, PayeeInput{Name: "Lain", BankAccount: BankAccountInput{BankBIC: "CENAIDJA", AccountNumber: "12a"}}, "staff@example.com"); !errors.As(err, &validation) {
+		t.Errorf("invalid account: err = %v", err)
+	}
+
+	other, err := env.service.CreatePayee(ctx, PayeeInput{Name: "Air Galon", BankAccount: BankAccountInput{BankBIC: "CENAIDJA", AccountNumber: "777", AccountName: "Sari"}}, "staff@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Renaming to another payee's name is refused; changing the account is not.
+	if _, err := env.service.UpdatePayee(ctx, other.ID, PayeeInput{Name: "TUKANG SERVIS AC", BankAccount: BankAccountInput{BankBIC: "CENAIDJA", AccountNumber: "777", AccountName: "Sari"}}, "admin@example.com"); !errors.As(err, &validation) {
+		t.Errorf("rename to a taken name: err = %v", err)
+	}
+	updated, err := env.service.UpdatePayee(ctx, payee.ID, PayeeInput{Name: "Tukang Servis AC", BankAccount: BankAccountInput{BankBIC: "BRINIDJA", AccountNumber: "6666", AccountName: "Budi"}}, "admin@example.com")
+	if err != nil {
+		t.Fatalf("UpdatePayee: %v", err)
+	}
+	if updated.ID != payee.ID || updated.BankAccount.AccountNumber != "6666" || updated.UpdatedByEmail != "admin@example.com" {
+		t.Errorf("updated = %+v", updated)
+	}
+	if _, err := env.service.UpdatePayee(ctx, 999, PayeeInput{Name: "X", BankAccount: BankAccountInput{BankBIC: "CENAIDJA", AccountNumber: "1", AccountName: "X"}}, "admin@example.com"); !errors.Is(err, ErrPayeeNotFound) {
+		t.Errorf("unknown payee: err = %v", err)
+	}
+
+	list, err := env.service.ListPayees(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Name != "Air Galon" || list[1].Name != "Tukang Servis AC" {
+		t.Errorf("payees = %+v", list)
+	}
+
+	// A saved payee is paid to its saved account, or to one for this transfer
+	// only; its name comes from the saved payee.
+	file, err := env.service.CreateFile(ctx, CreateFileRequest{
+		RequestID: "req-payees",
+		Transfers: []TransferInput{
+			{Manual: true, PayeeID: &payee.ID, PayeeName: "ignored", Amount: d("150000"), Remark: "Servis AC"},
+			{Manual: true, PayeeID: &other.ID, Amount: d("20000"), Remark: "Galon", BankAccount: &BankAccountInput{BankBIC: "BMRIIDJA", AccountNumber: "888", AccountName: "Sari"}},
+		},
+	}, "staff@example.com")
+	if err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+
+	detail, err := env.service.GetFile(ctx, file.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := detail.Transfers[0], detail.Transfers[1]
+	if first.PayeeName != "Tukang Servis AC" || first.AccountSource != "saved" || first.BankAccount.AccountNumber != "6666" || first.PayeeID == nil || *first.PayeeID != payee.ID {
+		t.Errorf("saved payee transfer = %+v", first)
+	}
+	if second.PayeeName != "Air Galon" || second.AccountSource != "one_time" || second.BankAccount.AccountNumber != "888" {
+		t.Errorf("one-time account transfer = %+v", second)
+	}
+
+	// The one-time account did not change the saved payee.
+	list, _ = env.service.ListPayees(ctx)
+	if list[0].BankAccount.AccountNumber != "777" {
+		t.Errorf("saved account changed to %s", list[0].BankAccount.AccountNumber)
+	}
+
+	// An unknown payee, or a saved payee on a supplier transfer, is refused.
+	unknown := uint(999)
+	_, err = env.service.CreateFile(ctx, CreateFileRequest{
+		RequestID: "req-unknown-payee",
+		Transfers: []TransferInput{
+			{Manual: true, PayeeID: &unknown, Amount: d("1"), Remark: "x"},
+			{Manual: true, PayeeID: &payee.ID, SupplierVmedisID: supplierPtr(1), Amount: d("1"), Remark: "x"},
+		},
+	}, "staff@example.com")
+	if !errors.As(err, &validation) {
+		t.Fatalf("unknown payee: err = %v", err)
+	}
+	fields := map[string]bool{}
+	for _, p := range validation.Problems {
+		fields[fmt.Sprintf("%d %s", p.Index, p.Field)] = true
+	}
+	if !fields["0 payeeId"] || !fields["1 payeeId"] {
+		t.Errorf("problems = %+v", validation.Problems)
+	}
+}

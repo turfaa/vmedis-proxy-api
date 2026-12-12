@@ -2043,6 +2043,92 @@ paths:
         '422':
           $ref: '#/components/responses/DebtPaymentProblems'
 
+  /api/v1/debt-payments/payees:
+    get:
+      operationId: listDebtPaymentPayees
+      tags: [Debt Payments]
+      summary: List the saved payees
+      description: Payees of manual transfers who are not suppliers, saved with their bank account, ordered by name. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: The payees.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DebtPaymentPayee'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createDebtPaymentPayee
+      tags: [Debt Payments]
+      summary: Save a payee
+      description: |
+        Saves a payee of manual transfers with their account, so later
+        transfers can pick it (`payeeId`). Names are unique, ignoring case.
+        Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DebtPaymentPayeeInput'
+      responses:
+        '201':
+          description: The saved payee.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DebtPaymentPayee'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/DebtPaymentProblems'
+
+  /api/v1/debt-payments/payees/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The payee's ID.
+        schema:
+          type: integer
+    put:
+      operationId: updateDebtPaymentPayee
+      tags: [Debt Payments]
+      summary: Change a saved payee
+      description: Replaces the payee's name and account. Files already made keep what they were made with. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DebtPaymentPayeeInput'
+      responses:
+        '200':
+          description: The payee after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DebtPaymentPayee'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/DebtPaymentProblems'
+
   /api/v1/debt-payments/preview:
     post:
       operationId: previewDebtPayments
@@ -3904,9 +3990,12 @@ components:
               manual:
                 type: boolean
                 description: A transfer not paying Vmedis invoices.
+              payeeId:
+                type: integer
+                description: A saved payee of a manual transfer without a supplier, paid to its saved account unless `bankAccount` is set (for this transfer only). Its saved name is used; `payeeName` is ignored.
               payeeName:
                 type: string
-                description: The payee of a manual transfer without a supplier.
+                description: The payee of a manual transfer without a supplier or saved payee.
               invoices:
                 type: array
                 description: The invoices paid, with the outstanding amount the operator saw. Empty for a manual transfer.
@@ -3927,7 +4016,7 @@ components:
                 $ref: '#/components/schemas/BankAccountInput'
               saveBankAccount:
                 type: boolean
-                description: Save `bankAccount` as the supplier's account; otherwise it is used for this transfer only.
+                description: Save `bankAccount` as the supplier's account; otherwise it is used for this transfer only. Saved payees are saved with `POST /payees` instead.
 
     DebtPaymentFileSummary:
       type: object
@@ -3968,7 +4057,7 @@ components:
               type: array
               items:
                 type: object
-                required: [position, customerRef, supplier, manual, payeeName, bankAccount, accountSource, amount, outstandingTotal, remark, amountEdited, remarkEdited, invoices]
+                required: [position, customerRef, supplier, payeeId, manual, payeeName, bankAccount, accountSource, amount, outstandingTotal, remark, amountEdited, remarkEdited, invoices]
                 properties:
                   position:
                     type: integer
@@ -3978,6 +4067,10 @@ components:
                     allOf:
                       - $ref: '#/components/schemas/SupplierRef'
                     nullable: true
+                  payeeId:
+                    type: integer
+                    nullable: true
+                    description: The saved payee of a manual transfer, or null.
                   manual:
                     type: boolean
                   payeeName:
@@ -3987,6 +4080,7 @@ components:
                   accountSource:
                     type: string
                     enum: [saved, one_time, manual]
+                    description: '`saved`: the supplier''s or saved payee''s saved account; `one_time`: typed for this transfer only; `manual`: a payee typed for this transfer only.'
                   amount:
                     $ref: '#/components/schemas/DecimalAmount'
                   outstandingTotal:
@@ -4014,6 +4108,36 @@ components:
                           $ref: '#/components/schemas/DecimalAmount'
                         outstanding:
                           $ref: '#/components/schemas/DecimalAmount'
+
+    DebtPaymentPayeeInput:
+      type: object
+      required: [name, bankAccount]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          description: Unique, ignoring case.
+        bankAccount:
+          $ref: '#/components/schemas/BankAccountInput'
+
+    DebtPaymentPayee:
+      type: object
+      required: [id, name, bankAccount, createdAt, updatedAt, updatedByEmail]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        bankAccount:
+          $ref: '#/components/schemas/BankAccount'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        updatedByEmail:
+          type: string
 
     SupplierBankAccountResponse:
       type: object
