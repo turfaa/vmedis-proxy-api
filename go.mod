@@ -22,7 +22,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	github.com/turfaa/gin-gzip v0.0.0-20250516013928-75cc47d20772
-	github.com/turfaa/ocbc-bifast-generator v0.1.0
+	github.com/turfaa/ocbc-bifast-generator v0.2.0
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	github.com/xuri/excelize/v2 v2.11.2-0.20261113000747-701f64c81ef9
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0

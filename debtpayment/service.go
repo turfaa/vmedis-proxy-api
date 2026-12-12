@@ -47,13 +47,12 @@ const (
 	maxPageSize     = 100
 )
 
-// BankParticipants returns the banks a supplier can be paid to.
+// BankParticipants returns the banks a supplier can be paid to: OCBC's
+// BI-FAST participants and OCBC itself, whose accounts are paid by Internal
+// Fund Transfer.
 func (s *Service) BankParticipants() []BankParticipant {
 	var banks []BankParticipant
 	for _, p := range bifast.Participants() {
-		if p.BIC == bifast.OCBCBIC {
-			continue
-		}
 		banks = append(banks, BankParticipant{BIC: p.BIC, Name: p.Name})
 	}
 	return banks
@@ -581,7 +580,7 @@ func (s *Service) validateTransfer(index int, t TransferInput, byID map[int]vmed
 		problem("amount", "nominal harus lebih dari 0")
 	case !t.Amount.Equal(t.Amount.Truncate(0)):
 		problem("amount", "nominal harus rupiah bulat, tanpa sen")
-	case t.Amount.GreaterThan(bifast.MaxAmount):
+	case !bifast.IsInHouse(account.BankBIC) && t.Amount.GreaterThan(bifast.MaxAmount):
 		problem("amount", "nominal melebihi batas BI-FAST Rp 250.000.000; bayar manual di OCBC")
 	}
 	tr.AmountEdited = !t.Manual && !t.Amount.Equal(defaultAmount(tr.OutstandingTotal))
@@ -649,8 +648,6 @@ func validateBankAccount(index int, in BankAccountInput) (models.BankAccountSnap
 	switch _, ok := bifast.BankName(account.BankBIC); {
 	case account.BankBIC == "":
 		problem("bankAccount.bankBIC", "bank wajib dipilih")
-	case account.BankBIC == bifast.OCBCBIC:
-		problem("bankAccount.bankBIC", "rekening OCBC adalah transfer sesama OCBC, bukan BI-FAST; bayar manual di OCBC")
 	case !ok:
 		problem("bankAccount.bankBIC", "bank tidak ada di daftar peserta BI-FAST OCBC")
 	}

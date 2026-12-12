@@ -441,6 +441,42 @@ func TestCreateFileRefusesChangedInvoices(t *testing.T) {
 	assertNoFiles(t, env)
 }
 
+// OCBC accounts (OCBC and OCBC UUS) are paid by Internal Fund Transfer, which
+// has no BI-FAST cap.
+func TestCreateFileOCBCAccountIsInternalTransfer(t *testing.T) {
+	for _, bic := range []string{bifast.OCBCBIC, bifast.OCBCSyariahBIC} {
+		t.Run(bic, func(t *testing.T) {
+			env := newTestEnv(t)
+			env.saveAccount(t, 1, bic, "1234567890", "PT Satu Farma")
+
+			transfer := supplierOneTransfer()
+			transfer.Amount = d("300000000")
+			file, err := env.service.CreateFile(context.Background(), CreateFileRequest{RequestID: "x", Transfers: []TransferInput{transfer}}, "staff@example.com")
+			if err != nil {
+				t.Fatalf("CreateFile: %v", err)
+			}
+
+			line := strings.TrimSuffix(string(file.Content), "\r\n")
+			if got := line[30:34]; got != "IFT " {
+				t.Errorf("product type = %q, want IFT", got)
+			}
+			if got := line[109:127]; got != "000000300000000.00" {
+				t.Errorf("amount = %q", got)
+			}
+		})
+	}
+
+	// The participant list offers OCBC.
+	env := newTestEnv(t)
+	found := false
+	for _, b := range env.service.BankParticipants() {
+		found = found || b.BIC == bifast.OCBCBIC
+	}
+	if !found {
+		t.Error("BankParticipants has no OCBC")
+	}
+}
+
 func TestCreateFileValidation(t *testing.T) {
 	cases := map[string]struct {
 		mutate func(*CreateFileRequest)
@@ -449,9 +485,6 @@ func TestCreateFileValidation(t *testing.T) {
 		"no saved account": {func(r *CreateFileRequest) {
 			r.Transfers[0] = TransferInput{SupplierVmedisID: supplierPtr(2), Invoices: []InvoiceInput{{VmedisID: 21, Outstanding: d("300000")}}, Amount: d("300000"), Remark: "x"}
 		}, "bankAccount"},
-		"OCBC account": {func(r *CreateFileRequest) {
-			r.Transfers[0].BankAccount = &BankAccountInput{BankBIC: bifast.OCBCBIC, AccountNumber: "1", AccountName: "A"}
-		}, "bankAccount.bankBIC"},
 		"unknown bank": {func(r *CreateFileRequest) {
 			r.Transfers[0].BankAccount = &BankAccountInput{BankBIC: "XXXXIDJA", AccountNumber: "1", AccountName: "A"}
 		}, "bankAccount.bankBIC"},

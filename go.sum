@@ -257,8 +257,8 @@ github.com/tiendc/go-deepcopy v1.7.2 h1:Ut2yYR7W9tWjTQitganoIue4UGxZwCcJy3orjrrI
 github.com/tiendc/go-deepcopy v1.7.2/go.mod h1:4bKjNC2r7boYOkD2IOuZpYjmlDdzjbpTRyCx+goBCJQ=
 github.com/turfaa/gin-gzip v0.0.0-20250516013928-75cc47d20772 h1:lj3YQAhxFPW31QCdsEbQeM7pWJREzs3TWgdO8ihV+dQ=
 github.com/turfaa/gin-gzip v0.0.0-20250516013928-75cc47d20772/go.mod h1:yEAlvJRSdrzPegvkZ9jXAoDFbA2W3A7h3zXKJ51tvAM=
-github.com/turfaa/ocbc-bifast-generator v0.1.0 h1:/eRYY+KYpBqTqjghYnLHCyF05a6dFdW0T2Hf2J2CLgw=
-github.com/turfaa/ocbc-bifast-generator v0.1.0/go.mod h1:DhCQzMaqdZTmcH7l3j6xWml+GjzFQKXsi3ckwgYCdtY=
+github.com/turfaa/ocbc-bifast-generator v0.2.0 h1:wr4ae9rMQeCNm4h/vptW7rk3oHkX4bApUZEumZMIlbs=
+github.com/turfaa/ocbc-bifast-generator v0.2.0/go.mod h1:DhCQzMaqdZTmcH7l3j6xWml+GjzFQKXsi3ckwgYCdtY=
 github.com/twitchyliquid64/golang-asm v0.15.1 h1:SU5vSMR7hnwNxj24w34ZyCi/FmDZTkS4MhqMhdFk5YI=
 github.com/twitchyliquid64/golang-asm v0.15.1/go.mod h1:a1lVb/DtPvCB8fslRZhAngC2+aY1QWCk3Cedj/Gdt08=
 github.com/ugorji/go v1.1.7/go.mod h1:kZn38zHttfInRq0xu/PH0az30d+z6vm202qpg1oXVMw=

@@ -1964,7 +1964,7 @@ paths:
       operationId: listDebtPaymentBankParticipants
       tags: [Debt Payments]
       summary: List the banks suppliers can be paid to
-      description: OCBC's BI-FAST participant list, without OCBC itself. Requires the `admin` or `staff` role.
+      description: OCBC's BI-FAST participant list, plus OCBC itself (NISPIDJA, "BANK OCBC NISP"). Transfers to OCBC accounts (NISPIDJA, or SYONIDJ1 OCBC UUS) are written as Internal Fund Transfer (IFT) lines. Requires the `admin` or `staff` role.
       security:
         - EmailAuth: []
       responses:
@@ -2162,8 +2162,9 @@ paths:
         with every problem. On success it stores the file (and any account
         saved with `saveBankAccount`) in one transaction and returns it.
 
-        Each line is an OCBC "Non Bulk File Upload" FAST01 line (see
-        github.com/turfaa/ocbc-bifast-generator) with customer ref
+        Each line is an OCBC "Non Bulk File Upload" line (see
+        github.com/turfaa/ocbc-bifast-generator): BI-FAST FAST01, or an
+        Internal Fund Transfer (IFT) for an OCBC account, with customer ref
         `HT<yymm>-<seq>-<n>`. The file is named
         `OCBC_BIFAST_HUTANG_<yyyymmdd>_<seq>.txt`, numbered per month.
 
@@ -3732,7 +3733,7 @@ components:
       properties:
         bankBIC:
           type: string
-          description: A BIC from the bank participants, not OCBC's own (NISPIDJA).
+          description: A BIC from the bank participants. OCBC accounts (NISPIDJA, SYONIDJ1) are paid by Internal Fund Transfer (IFT), with no BI-FAST cap.
         accountNumber:
           type: string
           pattern: '^[0-9]{1,19}$'
