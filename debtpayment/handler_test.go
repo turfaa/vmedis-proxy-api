@@ -90,8 +90,8 @@ func TestHandlerErrorStatuses(t *testing.T) {
 		t.Errorf("missing request ID status %d", w.Code)
 	}
 
-	if w := do(r, http.MethodPut, "/suppliers/1/bank-account", `{"bankBIC":"NISPIDJA","accountNumber":"1","accountName":"A"}`); w.Code != http.StatusUnprocessableEntity {
-		t.Errorf("OCBC account status %d", w.Code)
+	if w := do(r, http.MethodPut, "/suppliers/1/bank-account", `{"bankBIC":"XXXXIDJA","accountNumber":"1","accountName":"A"}`); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("unknown bank status %d", w.Code)
 	}
 
 	env.debts.err = errors.New("timeout")
