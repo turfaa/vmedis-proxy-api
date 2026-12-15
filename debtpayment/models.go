@@ -362,6 +362,22 @@ type Payee struct {
 	UpdatedByEmail string      `json:"updatedByEmail"`
 }
 
+// PayeeState is a saved payee as it was at some point.
+type PayeeState struct {
+	Name        string      `json:"name"`
+	BankAccount BankAccount `json:"bankAccount"`
+}
+
+// PayeeChange is a logged creation, change or deletion of a saved payee.
+type PayeeChange struct {
+	ChangedAt      time.Time `json:"changedAt"`
+	ChangedByEmail string    `json:"changedByEmail"`
+	// Old is nil when the payee was created.
+	Old *PayeeState `json:"old"`
+	// New is nil when the payee was deleted.
+	New *PayeeState `json:"new"`
+}
+
 // PayeeInput saves a payee.
 type PayeeInput struct {
 	Name        string           `json:"name"`

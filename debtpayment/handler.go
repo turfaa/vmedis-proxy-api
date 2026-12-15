@@ -232,9 +232,8 @@ func (h *ApiHandler) CreatePayee(c *gin.Context) {
 
 // UpdatePayee handles requests to change a saved payee.
 func (h *ApiHandler) UpdatePayee(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil || id == 0 {
-		h.writeError(c, "invalid payee id", &BadRequestError{Message: "id penerima tidak valid"})
+	id, ok := h.parsePayeeID(c)
+	if !ok {
 		return
 	}
 
@@ -244,13 +243,54 @@ func (h *ApiHandler) UpdatePayee(c *gin.Context) {
 		return
 	}
 
-	res, err := h.service.UpdatePayee(c.Request.Context(), uint(id), req, auth.FromGinContext(c).Email)
+	res, err := h.service.UpdatePayee(c.Request.Context(), id, req, auth.FromGinContext(c).Email)
 	if err != nil {
 		h.writeError(c, "failed to save payee", err)
 		return
 	}
 
 	c.JSON(http.StatusOK, res)
+}
+
+// DeletePayee handles requests to remove a saved payee.
+func (h *ApiHandler) DeletePayee(c *gin.Context) {
+	id, ok := h.parsePayeeID(c)
+	if !ok {
+		return
+	}
+
+	if err := h.service.DeletePayee(c.Request.Context(), id, auth.FromGinContext(c).Email); err != nil {
+		h.writeError(c, "failed to delete payee", err)
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// GetPayeeChanges handles requests for a saved payee's change log.
+func (h *ApiHandler) GetPayeeChanges(c *gin.Context) {
+	id, ok := h.parsePayeeID(c)
+	if !ok {
+		return
+	}
+
+	res, err := h.service.GetPayeeChanges(c.Request.Context(), id)
+	if err != nil {
+		h.writeError(c, "failed to get payee changes", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *ApiHandler) parsePayeeID(c *gin.Context) (uint, bool) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		h.writeError(c, "invalid payee id", &BadRequestError{Message: "id penerima tidak valid"})
+		return 0, false
+	}
+
+	return uint(id), true
 }
 
 func (h *ApiHandler) writeFile(c *gin.Context, status int, file FileContent) {

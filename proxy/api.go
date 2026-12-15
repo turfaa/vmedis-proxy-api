@@ -182,6 +182,8 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 			debtPayments.GET("/payees", s.debtPaymentHandler.ListPayees)
 			debtPayments.POST("/payees", s.debtPaymentHandler.CreatePayee)
 			debtPayments.PUT("/payees/:id", s.debtPaymentHandler.UpdatePayee)
+			debtPayments.DELETE("/payees/:id", s.debtPaymentHandler.DeletePayee)
+			debtPayments.GET("/payees/:id/changes", s.debtPaymentHandler.GetPayeeChanges)
 			debtPayments.POST("/preview", s.debtPaymentHandler.Preview)
 			debtPayments.GET("/files", s.debtPaymentHandler.ListFiles)
 			debtPayments.POST("/files", s.debtPaymentHandler.CreateFile)

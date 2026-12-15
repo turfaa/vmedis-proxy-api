@@ -49,7 +49,8 @@ type SupplierBankAccountChange struct {
 
 // DebtPaymentPayee is a saved payee of manual transfers who is not a
 // supplier, with the account they are paid to. Its name is unique, ignoring
-// case.
+// case. Every change is logged in DebtPaymentPayeeChange; a deleted payee's
+// row is removed, and its transfers keep their snapshots.
 type DebtPaymentPayee struct {
 	ID        uint      `gorm:"primarykey"`
 	CreatedAt time.Time `gorm:"not null"`
@@ -66,6 +67,28 @@ type DebtPaymentPayee struct {
 	CreatedByEmail string `gorm:"not null"`
 	// UpdatedByEmail is the login account of the last change.
 	UpdatedByEmail string `gorm:"not null"`
+}
+
+// PayeeSnapshot is a saved payee as it was at some point.
+type PayeeSnapshot struct {
+	Name          string `json:"name"`
+	BankBIC       string `json:"bankBIC"`
+	AccountNumber string `json:"accountNumber"`
+	AccountName   string `json:"accountName"`
+}
+
+// DebtPaymentPayeeChange records one creation, change or deletion of a saved
+// payee. Rows are never updated or deleted, and outlive the payee.
+type DebtPaymentPayeeChange struct {
+	ID        uint      `gorm:"primarykey"`
+	CreatedAt time.Time `gorm:"index;not null"`
+
+	PayeeID uint `gorm:"index;not null"`
+	// Old is nil when the payee was created.
+	Old datatypes.JSONType[*PayeeSnapshot]
+	// New is nil when the payee was deleted.
+	New            datatypes.JSONType[*PayeeSnapshot]
+	ChangedByEmail string `gorm:"not null"`
 }
 
 // DebtPaymentFile is an OCBC BI-FAST upload file paying supplier debts

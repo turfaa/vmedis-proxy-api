@@ -414,7 +414,8 @@ func (d *Database) GetPayees(ctx context.Context, ids []uint) (map[uint]models.D
 // errPayeeNameTaken is returned when another payee already has the name.
 var errPayeeNameTaken = errors.New("payee name taken")
 
-// SavePayee creates the payee, or updates it when its ID is set. A name
+// SavePayee creates the payee, or updates it when its ID is set, and logs
+// the change. Saving the same payee again changes and logs nothing. A name
 // another payee has, ignoring case, returns errPayeeNameTaken; an unknown ID
 // returns ErrPayeeNotFound.
 func (d *Database) SavePayee(ctx context.Context, payee *models.DebtPaymentPayee) error {
@@ -434,15 +435,18 @@ func (d *Database) SavePayee(ctx context.Context, payee *models.DebtPaymentPayee
 			if err := tx.Create(payee).Error; err != nil {
 				return fmt.Errorf("create debt payment payee: %w", err)
 			}
-			return nil
+			return logPayeeChange(tx, payee.ID, nil, payeeSnapshot(*payee), payee.UpdatedByEmail)
 		}
 
-		var existing models.DebtPaymentPayee
-		if err := tx.Take(&existing, payee.ID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("payee %d: %w", payee.ID, ErrPayeeNotFound)
-			}
-			return fmt.Errorf("get debt payment payee %d: %w", payee.ID, err)
+		existing, err := takePayee(tx, payee.ID)
+		if err != nil {
+			return err
+		}
+
+		old, updated := payeeSnapshot(existing), payeeSnapshot(*payee)
+		if *old == *updated {
+			*payee = existing
+			return nil
 		}
 
 		if err := tx.Model(&existing).Updates(map[string]any{
@@ -456,9 +460,76 @@ func (d *Database) SavePayee(ctx context.Context, payee *models.DebtPaymentPayee
 			return fmt.Errorf("update debt payment payee %d: %w", payee.ID, err)
 		}
 
+		if err := logPayeeChange(tx, payee.ID, old, updated, payee.UpdatedByEmail); err != nil {
+			return err
+		}
+
 		if err := tx.Take(payee, payee.ID).Error; err != nil {
 			return fmt.Errorf("reload debt payment payee %d: %w", payee.ID, err)
 		}
 		return nil
 	})
+}
+
+// DeletePayee removes the payee and logs it. Its transfers keep their
+// snapshots and its change log stays. An unknown ID returns
+// ErrPayeeNotFound.
+func (d *Database) DeletePayee(ctx context.Context, id uint, email string) (models.DebtPaymentPayee, error) {
+	var payee models.DebtPaymentPayee
+	err := d.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		if payee, err = takePayee(tx, id); err != nil {
+			return err
+		}
+
+		if err := tx.Delete(&payee).Error; err != nil {
+			return fmt.Errorf("delete debt payment payee %d: %w", id, err)
+		}
+
+		return logPayeeChange(tx, id, payeeSnapshot(payee), nil, email)
+	})
+
+	return payee, err
+}
+
+// GetPayeeChanges returns the logged changes of a payee, deleted or not,
+// newest first.
+func (d *Database) GetPayeeChanges(ctx context.Context, id uint) ([]models.DebtPaymentPayeeChange, error) {
+	var rows []models.DebtPaymentPayeeChange
+	if err := d.dbCtx(ctx).Where("payee_id = ?", id).Order("id DESC").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("get changes of debt payment payee %d: %w", id, err)
+	}
+
+	return rows, nil
+}
+
+func takePayee(tx *gorm.DB, id uint) (models.DebtPaymentPayee, error) {
+	var payee models.DebtPaymentPayee
+	if err := tx.Take(&payee, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.DebtPaymentPayee{}, fmt.Errorf("payee %d: %w", id, ErrPayeeNotFound)
+		}
+		return models.DebtPaymentPayee{}, fmt.Errorf("get debt payment payee %d: %w", id, err)
+	}
+
+	return payee, nil
+}
+
+func payeeSnapshot(p models.DebtPaymentPayee) *models.PayeeSnapshot {
+	return &models.PayeeSnapshot{Name: p.Name, BankBIC: p.BankBIC, AccountNumber: p.AccountNumber, AccountName: p.AccountName}
+}
+
+func logPayeeChange(tx *gorm.DB, id uint, old, updated *models.PayeeSnapshot, email string) error {
+	change := models.DebtPaymentPayeeChange{
+		PayeeID:        id,
+		Old:            jsonOf(old),
+		New:            jsonOf(updated),
+		ChangedByEmail: email,
+	}
+
+	if err := tx.Create(&change).Error; err != nil {
+		return fmt.Errorf("log change of debt payment payee %d: %w", id, err)
+	}
+
+	return nil
 }

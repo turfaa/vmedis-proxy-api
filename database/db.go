@@ -92,6 +92,7 @@ func AutoMigrate(db *gorm.DB) error {
 		models.SupplierBankAccount{},
 		models.SupplierBankAccountChange{},
 		models.DebtPaymentPayee{},
+		models.DebtPaymentPayeeChange{},
 		models.DebtPaymentFile{},
 		models.DebtPaymentSequence{},
 		models.DebtPaymentTransfer{},

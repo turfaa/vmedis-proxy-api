@@ -733,3 +733,88 @@ func TestSavedPayees(t *testing.T) {
 		t.Errorf("problems = %+v", validation.Problems)
 	}
 }
+
+func TestPayeeChangesAreLoggedAndDeleteKeepsFiles(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	account := BankAccountInput{BankBIC: "BRINIDJA", AccountNumber: "5555", AccountName: "Budi"}
+
+	payee, err := env.service.CreatePayee(ctx, PayeeInput{Name: "Tukang Servis AC", BankAccount: account}, "staff@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Saving the same payee again logs nothing.
+	if _, err := env.service.UpdatePayee(ctx, payee.ID, PayeeInput{Name: "Tukang Servis AC", BankAccount: account}, "admin@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	account.AccountNumber = "6666"
+	if _, err := env.service.UpdatePayee(ctx, payee.ID, PayeeInput{Name: "Servis AC Budi", BankAccount: account}, "admin@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := env.service.CreateFile(ctx, CreateFileRequest{
+		RequestID: "req-before-delete",
+		Transfers: []TransferInput{{Manual: true, PayeeID: &payee.ID, Amount: d("150000"), Remark: "Servis AC"}},
+	}, "staff@example.com")
+	if err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+
+	if err := env.service.DeletePayee(ctx, payee.ID, "owner@example.com"); err != nil {
+		t.Fatalf("DeletePayee: %v", err)
+	}
+	if err := env.service.DeletePayee(ctx, payee.ID, "owner@example.com"); !errors.Is(err, ErrPayeeNotFound) {
+		t.Errorf("deleting twice: err = %v", err)
+	}
+
+	changes, err := env.service.GetPayeeChanges(ctx, payee.ID)
+	if err != nil {
+		t.Fatalf("GetPayeeChanges: %v", err)
+	}
+	if len(changes) != 3 {
+		t.Fatalf("got %d changes, want 3 (create, change, delete): %+v", len(changes), changes)
+	}
+	deleted, changed, created := changes[0], changes[1], changes[2]
+	if deleted.New != nil || deleted.Old == nil || deleted.Old.Name != "Servis AC Budi" || deleted.ChangedByEmail != "owner@example.com" {
+		t.Errorf("delete = %+v", deleted)
+	}
+	if changed.Old == nil || changed.New == nil || changed.Old.BankAccount.AccountNumber != "5555" || changed.New.BankAccount.AccountNumber != "6666" ||
+		changed.Old.Name != "Tukang Servis AC" || changed.New.Name != "Servis AC Budi" || changed.ChangedByEmail != "admin@example.com" {
+		t.Errorf("change = %+v / %+v", changed.Old, changed.New)
+	}
+	if created.Old != nil || created.New == nil || created.New.BankAccount.BankName == "" || created.ChangedByEmail != "staff@example.com" {
+		t.Errorf("create = %+v", created)
+	}
+
+	if list, _ := env.service.ListPayees(ctx); len(list) != 0 {
+		t.Errorf("payees after delete = %+v", list)
+	}
+
+	// The file still shows what it paid.
+	detail, err := env.service.GetFile(ctx, file.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr := detail.Transfers[0]; tr.PayeeName != "Servis AC Budi" || tr.BankAccount.AccountNumber != "6666" {
+		t.Errorf("transfer after delete = %+v", tr)
+	}
+
+	// The name can be saved again, and the deleted payee cannot be paid.
+	if _, err := env.service.CreatePayee(ctx, PayeeInput{Name: "Servis AC Budi", BankAccount: account}, "staff@example.com"); err != nil {
+		t.Errorf("re-create after delete: %v", err)
+	}
+	_, err = env.service.CreateFile(ctx, CreateFileRequest{
+		RequestID: "req-after-delete",
+		Transfers: []TransferInput{{Manual: true, PayeeID: &payee.ID, Amount: d("1"), Remark: "x"}},
+	}, "staff@example.com")
+	var validation *ValidationError
+	if !errors.As(err, &validation) || validation.Problems[0].Field != "payeeId" {
+		t.Errorf("paying a deleted payee: err = %v", err)
+	}
+
+	if _, err := env.service.GetPayeeChanges(ctx, 999); !errors.Is(err, ErrPayeeNotFound) {
+		t.Errorf("changes of an unknown payee: err = %v", err)
+	}
+}

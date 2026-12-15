@@ -820,6 +820,50 @@ func (s *Service) savePayee(ctx context.Context, id uint, in PayeeInput, email s
 	return payeeOf(payee), nil
 }
 
+// DeletePayee removes a saved payee. Files already made keep what they were
+// made with, and the payee's change log stays.
+func (s *Service) DeletePayee(ctx context.Context, id uint, email string) error {
+	if _, err := s.db.DeletePayee(ctx, id, email); err != nil {
+		return err
+	}
+
+	slog.InfoContext(ctx, "debt payment payee deleted", "payee_id", id, "email", email)
+	return nil
+}
+
+// GetPayeeChanges returns the logged changes of a payee, deleted or not,
+// newest first. A payee never saved returns ErrPayeeNotFound.
+func (s *Service) GetPayeeChanges(ctx context.Context, id uint) ([]PayeeChange, error) {
+	rows, err := s.db.GetPayeeChanges(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("payee %d: %w", id, ErrPayeeNotFound)
+	}
+
+	changes := make([]PayeeChange, len(rows))
+	for i, c := range rows {
+		changes[i] = PayeeChange{
+			ChangedAt:      c.CreatedAt,
+			ChangedByEmail: c.ChangedByEmail,
+			Old:            payeeStateOf(c.Old.Data()),
+			New:            payeeStateOf(c.New.Data()),
+		}
+	}
+
+	return changes, nil
+}
+
+func payeeStateOf(p *models.PayeeSnapshot) *PayeeState {
+	if p == nil {
+		return nil
+	}
+
+	account := bankAccountOf(models.BankAccountSnapshot{BankBIC: p.BankBIC, AccountNumber: p.AccountNumber, AccountName: p.AccountName})
+	return &PayeeState{Name: p.Name, BankAccount: *account}
+}
+
 // ListFiles returns a page of the files.
 func (s *Service) ListFiles(ctx context.Context, filter ListFilter) (ListResponse, error) {
 	if filter.Page < 1 {

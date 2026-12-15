@@ -2104,7 +2104,7 @@ paths:
       operationId: updateDebtPaymentPayee
       tags: [Debt Payments]
       summary: Change a saved payee
-      description: Replaces the payee's name and account. Files already made keep what they were made with. Requires the `admin` or `staff` role.
+      description: Replaces the payee's name and account and logs the change. Saving the same payee again changes and logs nothing. Files already made keep what they were made with. Requires the `admin` or `staff` role.
       security:
         - EmailAuth: []
       requestBody:
@@ -2128,6 +2128,56 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/DebtPaymentProblems'
+    delete:
+      operationId: deleteDebtPaymentPayee
+      tags: [Debt Payments]
+      summary: Delete a saved payee
+      description: |
+        Removes the payee from the list and logs it. Files already made keep
+        what they were made with, the change log stays, and the name can be
+        saved again. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/debt-payments/payees/{id}/changes:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The payee's ID, deleted or not.
+        schema:
+          type: integer
+    get:
+      operationId: getDebtPaymentPayeeChanges
+      tags: [Debt Payments]
+      summary: Get a saved payee's change log
+      description: Every creation, change and deletion of the payee, newest first, also after it was deleted. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: The changes.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DebtPaymentPayeeChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/v1/debt-payments/preview:
     post:
@@ -4138,6 +4188,35 @@ components:
           format: date-time
         updatedByEmail:
           type: string
+
+    DebtPaymentPayeeState:
+      type: object
+      required: [name, bankAccount]
+      properties:
+        name:
+          type: string
+        bankAccount:
+          $ref: '#/components/schemas/BankAccount'
+
+    DebtPaymentPayeeChange:
+      type: object
+      required: [changedAt, changedByEmail, old, new]
+      properties:
+        changedAt:
+          type: string
+          format: date-time
+        changedByEmail:
+          type: string
+        old:
+          description: Null when the payee was created.
+          allOf:
+            - $ref: '#/components/schemas/DebtPaymentPayeeState'
+          nullable: true
+        new:
+          description: Null when the payee was deleted.
+          allOf:
+            - $ref: '#/components/schemas/DebtPaymentPayeeState'
+          nullable: true
 
     SupplierBankAccountResponse:
       type: object
