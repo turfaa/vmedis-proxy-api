@@ -352,6 +352,14 @@ type SupplierBankAccountResponse struct {
 	Changes           []BankAccountChange `json:"changes"`
 }
 
+// SavedBankAccount is a supplier's saved account, as listed for every supplier.
+type SavedBankAccount struct {
+	SupplierVmedisID int         `json:"supplierVmedisId"`
+	BankAccount      BankAccount `json:"bankAccount"`
+	UpdatedByEmail   string      `json:"updatedByEmail"`
+	UpdatedAt        time.Time   `json:"updatedAt"`
+}
+
 // Payee is a saved payee of manual transfers who is not a supplier.
 type Payee struct {
 	ID             uint        `json:"id"`

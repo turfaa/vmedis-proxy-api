@@ -164,6 +164,17 @@ func (h *ApiHandler) DownloadFile(c *gin.Context) {
 	h.writeFile(c, http.StatusOK, file)
 }
 
+// ListBankAccounts handles requests for every supplier's saved account.
+func (h *ApiHandler) ListBankAccounts(c *gin.Context) {
+	res, err := h.service.ListBankAccounts(c.Request.Context())
+	if err != nil {
+		h.writeError(c, "failed to list bank accounts", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, res)
+}
+
 // GetBankAccount handles requests for a supplier's saved account.
 func (h *ApiHandler) GetBankAccount(c *gin.Context) {
 	supplierID, ok := h.parseSupplierID(c)

@@ -62,6 +62,16 @@ func (d *Database) GetBankAccounts(ctx context.Context, supplierIDs []int) (map[
 	return accounts, nil
 }
 
+// ListBankAccounts returns every saved supplier account, by supplier ID.
+func (d *Database) ListBankAccounts(ctx context.Context) ([]models.SupplierBankAccount, error) {
+	var rows []models.SupplierBankAccount
+	if err := d.dbCtx(ctx).Order("supplier_vmedis_id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list supplier bank accounts: %w", err)
+	}
+
+	return rows, nil
+}
+
 // GetLastSavedAccountTransfers returns, per supplier, its latest transfer
 // that was paid to its saved account.
 func (d *Database) GetLastSavedAccountTransfers(ctx context.Context, supplierIDs []int) (map[int]models.DebtPaymentTransfer, error) {

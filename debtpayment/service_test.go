@@ -818,3 +818,38 @@ func TestPayeeChangesAreLoggedAndDeleteKeepsFiles(t *testing.T) {
 		t.Errorf("changes of an unknown payee: err = %v", err)
 	}
 }
+
+func TestListBankAccounts(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	accounts, err := env.service.ListBankAccounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accounts == nil || len(accounts) != 0 {
+		t.Fatalf("accounts = %#v, want an empty list", accounts)
+	}
+
+	env.saveAccount(t, 2, "BMRIIDJA", "222", "CV Dua")
+	env.saveAccount(t, 1, "CENAIDJA", "1234567890", "PT Satu Farma")
+	env.saveAccount(t, 1, "CENAIDJA", "999", "PT Satu Farma")
+
+	accounts, err = env.service.ListBankAccounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts) != 2 {
+		t.Fatalf("%d accounts, want 2", len(accounts))
+	}
+
+	first := accounts[0]
+	if first.SupplierVmedisID != 1 || first.BankAccount.BankBIC != "CENAIDJA" || first.BankAccount.BankName == "" ||
+		first.BankAccount.AccountNumber != "999" || first.BankAccount.AccountName != "PT SATU FARMA" ||
+		first.UpdatedByEmail != "admin@example.com" || first.UpdatedAt.IsZero() {
+		t.Errorf("first = %+v", first)
+	}
+	if accounts[1].SupplierVmedisID != 2 || accounts[1].BankAccount.AccountNumber != "222" {
+		t.Errorf("second = %+v", accounts[1])
+	}
+}

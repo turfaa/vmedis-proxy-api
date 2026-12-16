@@ -739,6 +739,26 @@ func (s *Service) GetBankAccount(ctx context.Context, supplierID int) (SupplierB
 	return res, nil
 }
 
+// ListBankAccounts returns every supplier's saved account, by supplier ID.
+func (s *Service) ListBankAccounts(ctx context.Context) ([]SavedBankAccount, error) {
+	rows, err := s.db.ListBankAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	accounts := make([]SavedBankAccount, len(rows))
+	for i, a := range rows {
+		accounts[i] = SavedBankAccount{
+			SupplierVmedisID: a.SupplierVmedisID,
+			BankAccount:      *bankAccountOf(snapshotOf(a)),
+			UpdatedByEmail:   a.UpdatedByEmail,
+			UpdatedAt:        a.UpdatedAt,
+		}
+	}
+
+	return accounts, nil
+}
+
 // PutBankAccount saves a supplier's account permanently, outside of a file.
 func (s *Service) PutBankAccount(ctx context.Context, supplierID int, in BankAccountInput, email string) (SupplierBankAccountResponse, error) {
 	account, problems := validateBankAccount(-1, in)

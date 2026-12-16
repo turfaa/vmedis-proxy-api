@@ -1987,6 +1987,29 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/debt-payments/bank-accounts:
+    get:
+      operationId: listSupplierBankAccounts
+      tags: [Debt Payments]
+      summary: List every supplier's saved bank account
+      description: |
+        One entry per supplier that has a saved account, for the supplier
+        list (Pembelian → Daftar Supplier). Suppliers with no saved account
+        are left out. Never cached. Requires the `admin` or `staff` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: The accounts, ordered by supplier ID.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SavedSupplierBankAccount'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/v1/debt-payments/suppliers/{vmedisId}/bank-account:
     parameters:
       - name: vmedisId
@@ -4217,6 +4240,22 @@ components:
           allOf:
             - $ref: '#/components/schemas/DebtPaymentPayeeState'
           nullable: true
+
+    SavedSupplierBankAccount:
+      type: object
+      required: [supplierVmedisId, bankAccount, updatedByEmail, updatedAt]
+      properties:
+        supplierVmedisId:
+          type: integer
+          description: The supplier's ID in Vmedis.
+        bankAccount:
+          $ref: '#/components/schemas/BankAccount'
+        updatedByEmail:
+          type: string
+          description: Who made the last change.
+        updatedAt:
+          type: string
+          format: date-time
 
     SupplierBankAccountResponse:
       type: object

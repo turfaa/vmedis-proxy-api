@@ -18,6 +18,7 @@ func newTestRouter(env *testEnv) *gin.Engine {
 
 	r := gin.New()
 	r.GET("/debts", h.ListDebts)
+	r.GET("/bank-accounts", h.ListBankAccounts)
 	r.POST("/files", h.CreateFile)
 	r.GET("/files/:id/download", h.DownloadFile)
 	r.PUT("/suppliers/:vmedisId/bank-account", h.PutBankAccount)
@@ -102,5 +103,28 @@ func TestHandlerErrorStatuses(t *testing.T) {
 	env.service.config.BankTransfer = bifast.Config{}
 	if w := do(r, http.MethodPost, "/files", strings.Replace(createBody, "r1", "r2", 1)); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("not configured status %d", w.Code)
+	}
+}
+
+func TestHandlerListBankAccounts(t *testing.T) {
+	env := newTestEnv(t)
+	env.saveAccount(t, 1, "CENAIDJA", "1234567890", "PT Satu Farma")
+	r := newTestRouter(env)
+
+	w := do(r, http.MethodGet, "/bank-accounts", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+
+	var got []map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0]["supplierVmedisId"] != float64(1) || got[0]["updatedByEmail"] != "admin@example.com" || got[0]["updatedAt"] == nil {
+		t.Errorf("body = %s", w.Body)
+	}
+	account, _ := got[0]["bankAccount"].(map[string]any)
+	if account["bankBIC"] != "CENAIDJA" || account["accountNumber"] != "1234567890" || account["bankName"] == "" {
+		t.Errorf("bankAccount = %v", account)
 	}
 }

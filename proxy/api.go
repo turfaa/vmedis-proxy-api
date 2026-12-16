@@ -177,6 +177,7 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 		{
 			debtPayments.GET("/debts", s.debtPaymentHandler.ListDebts)
 			debtPayments.GET("/bank-participants", s.debtPaymentHandler.GetBankParticipants)
+			debtPayments.GET("/bank-accounts", s.debtPaymentHandler.ListBankAccounts)
 			debtPayments.GET("/suppliers/:vmedisId/bank-account", s.debtPaymentHandler.GetBankAccount)
 			debtPayments.PUT("/suppliers/:vmedisId/bank-account", s.debtPaymentHandler.PutBankAccount)
 			debtPayments.GET("/payees", s.debtPaymentHandler.ListPayees)
