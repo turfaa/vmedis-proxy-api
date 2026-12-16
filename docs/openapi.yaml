@@ -1063,16 +1063,37 @@ paths:
       tags: [Drugs]
       summary: Get all drugs (v2)
       description: |
-        Returns all drugs as display-ready sections. The visible sections (prices,
-        stocks, etc.) depend on the role of the authenticated user.
-        Responses are cached for one minute per user role.
+        Returns all drugs as display-ready text. What each role sees depends on
+        the role of the authenticated user:
+
+        | | admin, staff | reseller | guest, signed out |
+        |---|---|---|---|
+        | Prices | Harga Normal, Harga Diskon, Harga Resep | Harga Normal, Harga Diskon | Harga Normal |
+        | Stock | yes | yes | yes |
+        | Stok Minimum, Kode Obat Vmedis | yes | no | no |
+
+        By default each drug is a list of sections. With `format=columns`, each
+        drug is one row with a value per price column instead, which the
+        dashboard's Daftar Harga uses. The default format stays for the old
+        dashboard at /v1 and the drug pickers.
+        Responses are cached for one minute per request and user role.
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [columns]
+          description: '`columns` returns `DrugsColumnsResponseV2` instead of sections.'
       responses:
         '200':
-          description: All drugs, rendered as sections based on the user's role.
+          description: All drugs, as sections or, with `format=columns`, as price columns.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DrugsResponseV2'
+                oneOf:
+                  - $ref: '#/components/schemas/DrugsResponseV2'
+                  - $ref: '#/components/schemas/DrugsColumnsResponseV2'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -2850,6 +2871,73 @@ components:
           type: array
           items:
             type: string
+
+    DrugsColumnsResponseV2:
+      type: object
+      description: GET /api/v2/drugs?format=columns.
+      required: [priceColumns, drugs]
+      properties:
+        priceColumns:
+          type: array
+          description: The price columns the role may see, in order.
+          items:
+            type: string
+          example: [Harga Normal, Harga Diskon]
+        drugs:
+          type: array
+          items:
+            $ref: '#/components/schemas/DrugColumnsV2'
+
+    DrugColumnsV2:
+      type: object
+      required: [vmedisCode, name, prices, stock, details]
+      properties:
+        vmedisCode:
+          type: string
+        name:
+          type: string
+        prices:
+          type: array
+          description: One entry per unit, smallest unit first.
+          items:
+            $ref: '#/components/schemas/UnitPrices'
+        stock:
+          $ref: '#/components/schemas/DrugStock'
+        details:
+          type: array
+          description: Extra lines for admin and staff (Stok Minimum, Kode Obat Vmedis). Empty for other roles.
+          items:
+            $ref: '#/components/schemas/LabeledValue'
+
+    UnitPrices:
+      type: object
+      required: [unit, unitDetail, values]
+      properties:
+        unit:
+          type: string
+          example: Box
+        unitDetail:
+          type: string
+          description: What the unit holds. Empty for the smallest unit shown.
+          example: isi 10 Strip
+        values:
+          type: array
+          description: One display-ready price per item of `priceColumns`, in the same order.
+          items:
+            type: string
+          example: [Rp 95.000, Rp 90.000]
+
+    DrugStock:
+      type: object
+      required: [text, tone]
+      properties:
+        text:
+          type: string
+          example: 3 Box 4 Strip
+        tone:
+          type: string
+          enum: [normal, danger]
+          description: '`danger` when the drug is out of stock; the text is then "Stok habis".'
 
     # ----- Sales -----
 
