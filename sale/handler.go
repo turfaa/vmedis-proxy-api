@@ -1,9 +1,7 @@
 package sale
 
 import (
-	"context"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -16,8 +14,6 @@ type ApiHandler struct {
 	service *Service
 	// lastDumps tells how fresh the dumped data is. Nil when unknown.
 	lastDumps *dumpstatus.Store
-	// dumpSalesFn replaces the Vmedis sales dump in tests.
-	dumpSalesFn func(ctx context.Context, startDate, endDate time.Time) error
 }
 
 func (s *ApiHandler) GetSales(c *gin.Context) {

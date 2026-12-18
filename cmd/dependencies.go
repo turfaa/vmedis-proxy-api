@@ -318,7 +318,7 @@ func getSaleService() *sale.Service {
 		getVmedisV2Client(),
 		getDrugService(),
 		getDrugRefreshQueue(),
-	)
+	).WithLastDumps(getDumpStatusStore())
 
 	if !saleService.CompareAndSwap(nil, newService) {
 		return saleService.Load()

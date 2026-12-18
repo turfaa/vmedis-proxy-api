@@ -2,6 +2,7 @@ package sale
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/drug"
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
@@ -21,6 +23,11 @@ type Service struct {
 	vmedis      *vmedisv2.Client
 	drugsGetter DrugsGetter
 	drugQueue   DrugRefreshQueue
+	// lastDumps records the dumps' last successes and running marks, for the
+	// on-demand dump of today's sales. Nil when not configured.
+	lastDumps *dumpstatus.Store
+	// dumpToday replaces dumpTodayFromVmedis in tests.
+	dumpToday func(ctx context.Context) error
 }
 
 func (s *Service) GetSalesBetweenTime(ctx context.Context, from time.Time, to time.Time) ([]Sale, error) {
@@ -335,6 +342,149 @@ func (s *Service) getTodaySalesStatisticsFromVmedis(ctx context.Context) (Statis
 	}
 
 	return FromVmedisSalesStatistics(now, vmedisStats), nil
+}
+
+const (
+	// todayDumpCooldown is how recent the last sales dump can be for a
+	// request to start none: the data is as fresh as a new run would make it.
+	todayDumpCooldown = time.Minute
+
+	// todayDumpTimeout bounds one run, and is how long its running mark lives
+	// if the process dies mid-run.
+	todayDumpTimeout = 5 * time.Minute
+)
+
+// ErrTodayDumpUnavailable is returned when the service has no dump status
+// store, which the on-demand dump needs for its lock and its status.
+var ErrTodayDumpUnavailable = errors.New("the on-demand sales dump is not available: the dump status store is not configured")
+
+// TodaySalesDumpStatus tells whether an on-demand dump of today's sales is
+// running and when the sales were last dumped (on demand or by the
+// scheduled dump).
+type TodaySalesDumpStatus struct {
+	Running bool `json:"running"`
+	// StartedAt is when the running dump started. Nil when none runs.
+	StartedAt *time.Time `json:"startedAt"`
+	// LastSyncedAt is when the sales dump last succeeded. Nil when unknown.
+	LastSyncedAt *time.Time `json:"lastSyncedAt"`
+}
+
+// WithLastDumps gives the service the store of the dumps' last successes and
+// running marks, which the on-demand dump of today's sales needs.
+func (s *Service) WithLastDumps(lastDumps *dumpstatus.Store) *Service {
+	s.lastDumps = lastDumps
+	return s
+}
+
+// StartTodaySalesDump dumps today's sales from Vmedis in the background, so
+// a sale made minutes ago can be found without waiting for the scheduled
+// dump. Only one run goes at a time: a call while one runs joins it. If the
+// sales were dumped within todayDumpCooldown, nothing starts. The returned
+// status is Running when a run started or was joined; the caller polls
+// TodaySalesDumpStatus until it isn't.
+func (s *Service) StartTodaySalesDump(ctx context.Context) (TodaySalesDumpStatus, error) {
+	if s.lastDumps == nil {
+		return TodaySalesDumpStatus{}, ErrTodayDumpUnavailable
+	}
+
+	last, ok, err := s.lastDumps.LastSuccess(ctx, dumpstatus.Sales)
+	if err != nil {
+		return TodaySalesDumpStatus{}, err
+	}
+	if ok && time.Since(last) < todayDumpCooldown {
+		return s.TodaySalesDumpStatus(ctx)
+	}
+
+	startedAt, started, err := s.lastDumps.TryStartRun(ctx, dumpstatus.Sales, todayDumpTimeout)
+	if err != nil {
+		return TodaySalesDumpStatus{}, err
+	}
+
+	if started {
+		// The run outlives the request: keep its trace, not its cancellation.
+		go s.runTodaySalesDump(context.WithoutCancel(ctx), startedAt)
+	}
+
+	status := TodaySalesDumpStatus{Running: true, StartedAt: &startedAt}
+	if ok {
+		status.LastSyncedAt = &last
+	}
+
+	return status, nil
+}
+
+// TodaySalesDumpStatus reports whether an on-demand dump of today's sales is
+// running and when the sales were last dumped.
+func (s *Service) TodaySalesDumpStatus(ctx context.Context) (TodaySalesDumpStatus, error) {
+	if s.lastDumps == nil {
+		return TodaySalesDumpStatus{}, ErrTodayDumpUnavailable
+	}
+
+	var status TodaySalesDumpStatus
+
+	startedAt, running, err := s.lastDumps.Running(ctx, dumpstatus.Sales)
+	if err != nil {
+		return TodaySalesDumpStatus{}, err
+	}
+	if running {
+		status.Running = true
+		status.StartedAt = &startedAt
+	}
+
+	last, ok, err := s.lastDumps.LastSuccess(ctx, dumpstatus.Sales)
+	if err != nil {
+		return TodaySalesDumpStatus{}, err
+	}
+	if ok {
+		status.LastSyncedAt = &last
+	}
+
+	return status, nil
+}
+
+func (s *Service) runTodaySalesDump(ctx context.Context, startedAt time.Time) {
+	defer func() {
+		if err := s.lastDumps.FinishRun(ctx, dumpstatus.Sales, startedAt); err != nil {
+			telemetry.Printf(ctx, "Failed to finish the on-demand sales dump: %s", err)
+		}
+	}()
+
+	dumpCtx, cancel := context.WithTimeout(ctx, todayDumpTimeout)
+	defer cancel()
+
+	telemetry.Printf(ctx, "Dumping today's sales from Vmedis on request")
+
+	dump := s.dumpToday
+	if dump == nil {
+		dump = s.dumpTodayFromVmedis
+	}
+
+	if err := dump(dumpCtx); err != nil {
+		telemetry.Printf(ctx, "Failed to dump today's sales on request: %s", err)
+		return
+	}
+
+	if err := s.lastDumps.MarkSuccess(ctx, dumpstatus.Sales, time.Now()); err != nil {
+		telemetry.Printf(ctx, "Failed to record the on-demand sales dump: %s", err)
+	}
+
+	telemetry.Printf(ctx, "Dumped today's sales from Vmedis on request")
+}
+
+// dumpTodayFromVmedis dumps today's sales, then today's statistics. The
+// statistics are cheap and only refreshed along: their failure doesn't fail
+// the run, whose point is the sales.
+func (s *Service) dumpTodayFromVmedis(ctx context.Context) error {
+	today := time.Now()
+	if err := s.DumpSalesBetweenDatesFromVmedisToDB(ctx, today, today); err != nil {
+		return fmt.Errorf("dump today's sales: %w", err)
+	}
+
+	if err := s.DumpTodaySalesStatisticsFromVmedisToDB(ctx); err != nil {
+		telemetry.Printf(ctx, "Failed to dump today's sales statistics: %s", err)
+	}
+
+	return nil
 }
 
 func NewService(

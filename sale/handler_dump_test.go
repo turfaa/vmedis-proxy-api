@@ -16,18 +16,18 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 )
 
-type syncFixture struct {
+type dumpFixture struct {
 	router  *gin.Engine
 	store   *dumpstatus.Store
 	handler *ApiHandler
-	// calls receives the date range of each dump; release lets it finish
-	// with the given error.
+	// calls receives the time of each dump; release lets it finish with
+	// the given error.
 	calls   chan time.Time
 	release chan error
 	done    chan struct{}
 }
 
-func newSyncFixture(t *testing.T) *syncFixture {
+func newDumpFixture(t *testing.T) *dumpFixture {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
@@ -35,15 +35,16 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
 
-	f := &syncFixture{
+	f := &dumpFixture{
 		store:   dumpstatus.NewStore(client),
 		calls:   make(chan time.Time, 10),
 		release: make(chan error),
 		done:    make(chan struct{}, 10),
 	}
-	f.handler = (&ApiHandler{}).WithLastDumps(f.store)
-	f.handler.dumpSalesFn = func(ctx context.Context, startDate, endDate time.Time) error {
-		f.calls <- startDate
+	service := NewService(nil, nil, nil, nil).WithLastDumps(f.store)
+	f.handler = NewApiHandler(service)
+	service.dumpToday = func(ctx context.Context) error {
+		f.calls <- time.Now()
 		err := <-f.release
 		// Signal after the deferred FinishRun has had a chance: the test
 		// waits on Running instead of on this.
@@ -57,19 +58,19 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	return f
 }
 
-func (f *syncFixture) do(t *testing.T, method string) (int, SalesSyncStatus) {
+func (f *dumpFixture) do(t *testing.T, method string) (int, TodaySalesDumpStatus) {
 	t.Helper()
 	w := httptest.NewRecorder()
 	f.router.ServeHTTP(w, httptest.NewRequest(method, "/sales/dump", nil))
 
-	var status SalesSyncStatus
+	var status TodaySalesDumpStatus
 	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
 		t.Fatalf("%s /sales/dump: decode %q: %s", method, w.Body.String(), err)
 	}
 	return w.Code, status
 }
 
-func (f *syncFixture) waitStopped(t *testing.T) {
+func (f *dumpFixture) waitStopped(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -83,19 +84,15 @@ func (f *syncFixture) waitStopped(t *testing.T) {
 
 // A sync starts one background dump of today's sales, a second request joins
 // it, and the status reports it running until it ends and records the dump.
-func TestSyncSalesRunsOnceAndRecordsSuccess(t *testing.T) {
-	f := newSyncFixture(t)
+func TestDumpTodaySalesRunsOnceAndRecordsSuccess(t *testing.T) {
+	f := newDumpFixture(t)
 
 	code, status := f.do(t, http.MethodPost)
 	if code != http.StatusAccepted || !status.Running || status.StartedAt == nil {
 		t.Fatalf("first sync: got %d %+v, want 202 running", code, status)
 	}
 
-	day := <-f.calls
-	now := time.Now()
-	if day.YearDay() != now.YearDay() || day.Year() != now.Year() {
-		t.Errorf("sync dumped %s, want today", day.Format(time.DateOnly))
-	}
+	<-f.calls
 
 	code, second := f.do(t, http.MethodPost)
 	if code != http.StatusAccepted || !second.Running || !second.StartedAt.Equal(*status.StartedAt) {
@@ -136,8 +133,8 @@ func TestSyncSalesRunsOnceAndRecordsSuccess(t *testing.T) {
 
 // A failed sync stops running without recording a dump, and the next request
 // can start again.
-func TestSyncSalesFailureRecordsNothing(t *testing.T) {
-	f := newSyncFixture(t)
+func TestDumpTodaySalesFailureRecordsNothing(t *testing.T) {
+	f := newDumpFixture(t)
 
 	if code, _ := f.do(t, http.MethodPost); code != http.StatusAccepted {
 		t.Fatalf("sync: got %d, want 202", code)
@@ -162,10 +159,10 @@ func TestSyncSalesFailureRecordsNothing(t *testing.T) {
 }
 
 // An old dump doesn't hold a sync back.
-func TestSyncSalesAfterCooldown(t *testing.T) {
-	f := newSyncFixture(t)
+func TestDumpTodaySalesAfterCooldown(t *testing.T) {
+	f := newDumpFixture(t)
 
-	old := time.Now().Add(-salesSyncCooldown - time.Minute)
+	old := time.Now().Add(-todayDumpCooldown - time.Minute)
 	if err := f.store.MarkSuccess(context.Background(), dumpstatus.Sales, old); err != nil {
 		t.Fatal(err)
 	}
@@ -180,10 +177,10 @@ func TestSyncSalesAfterCooldown(t *testing.T) {
 	f.waitStopped(t)
 }
 
-func TestSyncSalesWithoutStore(t *testing.T) {
+func TestDumpTodaySalesWithoutStore(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	h := &ApiHandler{}
+	h := NewApiHandler(NewService(nil, nil, nil, nil))
 	router.POST("/sales/dump", h.DumpTodaySales)
 
 	w := httptest.NewRecorder()
