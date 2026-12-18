@@ -9,7 +9,6 @@ import (
 
 	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
-	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
 
@@ -89,20 +88,6 @@ func (s *ApiHandler) GetSalesStatisticsSensors(c *gin.Context) {
 	}
 
 	c.JSON(200, sensors.ToStatisticsSensorsResponse())
-}
-
-func (s *ApiHandler) DumpTodaySales(c *gin.Context) {
-	// The dump outlives the request: keep its trace, not its cancellation.
-	ctx := context.WithoutCancel(c.Request.Context())
-	go func() {
-		if err := s.service.DumpTodaySalesStatisticsFromVmedisToDB(ctx); err != nil {
-			telemetry.Printf(ctx, "Error dumping today's sales: %s", err)
-		}
-	}()
-
-	c.JSON(200, gin.H{
-		"message": "dumping today's sales",
-	})
 }
 
 func NewApiHandler(service *Service) *ApiHandler {

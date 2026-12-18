@@ -273,11 +273,11 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /api/v1/sales/sync:
+  /api/v1/sales/dump:
     get:
-      operationId: getSalesSync
+      operationId: getTodaySalesDump
       tags: [Sales]
-      summary: Get the on-demand sales sync status
+      summary: Get the status of the on-demand sales dump
       description: |
         Tells whether an on-demand sync of today's sales is running and when the
         sales dump (scheduled or on demand) last succeeded. Requires the `admin`
@@ -296,13 +296,14 @@ paths:
         '503':
           description: The dump status store is not configured.
     post:
-      operationId: syncSales
+      operationId: dumpTodaySales
       tags: [Sales]
-      summary: Sync today's sales from Vmedis now
+      summary: Dump today's sales from Vmedis now
       description: |
-        Dumps today's sales from Vmedis in the background, so a sale made
-        minutes ago can be found without waiting for the scheduled dump.
-        Answers 202 with the running sync; poll `GET /api/v1/sales/sync` until
+        Dumps today's sales (with their lines) and today's sales statistics
+        from Vmedis in the background, so a sale made minutes ago can be found
+        without waiting for the scheduled dump.
+        Answers 202 with the running sync; poll `GET /api/v1/sales/dump` until
         `running` is false. The sync succeeded if `lastSyncedAt` is then at or
         after `startedAt`. Only one sync runs at a time: a request while one
         runs joins it. If the sales were dumped less than a minute ago, nothing
@@ -371,16 +372,6 @@ paths:
                 $ref: '#/components/schemas/StatisticsSensorsResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
-  /api/v1/sales/dump:
-    post:
-      operationId: dumpTodaySales
-      tags: [Sales]
-      summary: Dump today's sales
-      description: Asynchronously dumps today's sales and sales statistics from Vmedis to the database.
-      responses:
-        '200':
-          $ref: '#/components/responses/Message'
 
   /api/v1/drugs:
     get:

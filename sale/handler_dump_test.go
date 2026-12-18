@@ -52,19 +52,19 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	}
 
 	f.router = gin.New()
-	f.router.GET("/sales/sync", f.handler.GetSalesSync)
-	f.router.POST("/sales/sync", f.handler.SyncSales)
+	f.router.GET("/sales/dump", f.handler.GetTodaySalesDump)
+	f.router.POST("/sales/dump", f.handler.DumpTodaySales)
 	return f
 }
 
 func (f *syncFixture) do(t *testing.T, method string) (int, SalesSyncStatus) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	f.router.ServeHTTP(w, httptest.NewRequest(method, "/sales/sync", nil))
+	f.router.ServeHTTP(w, httptest.NewRequest(method, "/sales/dump", nil))
 
 	var status SalesSyncStatus
 	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
-		t.Fatalf("%s /sales/sync: decode %q: %s", method, w.Body.String(), err)
+		t.Fatalf("%s /sales/dump: decode %q: %s", method, w.Body.String(), err)
 	}
 	return w.Code, status
 }
@@ -184,10 +184,10 @@ func TestSyncSalesWithoutStore(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	h := &ApiHandler{}
-	router.POST("/sales/sync", h.SyncSales)
+	router.POST("/sales/dump", h.DumpTodaySales)
 
 	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sales/sync", nil))
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sales/dump", nil))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("got %d, want 503", w.Code)
 	}

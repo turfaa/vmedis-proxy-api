@@ -35,8 +35,8 @@ type SalesSyncStatus struct {
 	LastSyncedAt *time.Time `json:"lastSyncedAt"`
 }
 
-// GetSalesSync reports the state of the on-demand sales sync.
-func (h *ApiHandler) GetSalesSync(c *gin.Context) {
+// GetTodaySalesDump reports the state of the on-demand sales sync.
+func (h *ApiHandler) GetTodaySalesDump(c *gin.Context) {
 	if h.lastDumps == nil {
 		gin2.RespondError(c, http.StatusServiceUnavailable, errSyncUnavailable)
 		return
@@ -51,13 +51,13 @@ func (h *ApiHandler) GetSalesSync(c *gin.Context) {
 	c.JSON(http.StatusOK, status)
 }
 
-// SyncSales dumps today's sales from Vmedis now, so a sale made minutes ago
+// DumpTodaySales dumps today's sales from Vmedis now, so a sale made minutes ago
 // can be found without waiting for the scheduled dump. The dump runs in the
 // background: the answer is 202 with the running sync, and the caller polls
-// GET /sales/sync until it stops running. Only one sync runs at a time; a
+// GET /sales/dump until it stops running. Only one sync runs at a time; a
 // request while one runs joins it. If the sales were dumped within
 // salesSyncCooldown, nothing starts and the answer is 200.
-func (h *ApiHandler) SyncSales(c *gin.Context) {
+func (h *ApiHandler) DumpTodaySales(c *gin.Context) {
 	if h.lastDumps == nil {
 		gin2.RespondError(c, http.StatusServiceUnavailable, errSyncUnavailable)
 		return
@@ -121,6 +121,14 @@ func (h *ApiHandler) runSalesSync(ctx context.Context, startedAt time.Time) {
 
 	if err := h.lastDumps.MarkSuccess(ctx, dumpstatus.Sales, time.Now()); err != nil {
 		telemetry.Printf(ctx, "Failed to record the sales sync: %s", err)
+	}
+
+	// The statistics (today's totals) are cheap: refresh them too. Their
+	// failure doesn't fail the sync, whose point is the sale lines.
+	if h.dumpSalesFn == nil {
+		if err := h.service.DumpTodaySalesStatisticsFromVmedisToDB(ctx); err != nil {
+			telemetry.Printf(ctx, "Failed to dump today's sales statistics: %s", err)
+		}
 	}
 
 	telemetry.Printf(ctx, "Synced today's sales from Vmedis")
