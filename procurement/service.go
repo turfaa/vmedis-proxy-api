@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/attribute"
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/drug"
@@ -49,7 +50,10 @@ func (s *Service) WithLastDumps(lastDumps *dumpstatus.Store) *Service {
 // dates goes on fails with dumpstatus.ErrRunConflict. The caller polls
 // ProcurementsDumpStatus until it isn't running (see
 // dumpstatus.Store.StartRun).
-func (s *Service) StartProcurementsDump(ctx context.Context, from time.Time, until time.Time) (dumpstatus.RunStatus, error) {
+func (s *Service) StartProcurementsDump(ctx context.Context, from time.Time, until time.Time) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "procurement.StartProcurementsDump", telemetry.DateRange(from.Format(time.DateOnly), until.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
 	dump := s.dumpProcurements
 	if dump == nil {
 		dump = s.DumpProcurementsBetweenDatesFromVmedisToDB
@@ -60,12 +64,18 @@ func (s *Service) StartProcurementsDump(ctx context.Context, from time.Time, unt
 // ProcurementsDumpStatus reports the on-demand procurements dump: the
 // running run, the last finished one and when the procurements were last
 // dumped.
-func (s *Service) ProcurementsDumpStatus(ctx context.Context) (dumpstatus.RunStatus, error) {
+func (s *Service) ProcurementsDumpStatus(ctx context.Context) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "procurement.ProcurementsDumpStatus")
+	defer telemetry.EndSpan(span, &err)
+
 	return s.lastDumps.RunStatus(ctx, dumpstatus.Procurements)
 }
 
 // StopProcurementsDump asks the running on-demand procurements dump to stop.
-func (s *Service) StopProcurementsDump(ctx context.Context) (dumpstatus.RunStatus, error) {
+func (s *Service) StopProcurementsDump(ctx context.Context) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "procurement.StopProcurementsDump")
+	defer telemetry.EndSpan(span, &err)
+
 	return s.lastDumps.StopRun(ctx, dumpstatus.Procurements)
 }
 
@@ -95,7 +105,10 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 	ctx context.Context,
 	startDate time.Time,
 	endDate time.Time,
-) error {
+) (err error) {
+	ctx, span := telemetry.StartSpan(ctx, "procurement.DumpProcurementsBetweenDatesFromVmedisToDB", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
 	telemetry.Printf(ctx, "Dumping procurements from %s to %s from vmedis to DB", startDate, endDate)
 
 	procurements, err := s.vmedisV2.GetAllProcurementsBetweenDates(ctx, startDate, endDate)
@@ -108,6 +121,7 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 	procurements = deduplicateProcurementsPickGreatestTotal(procurements)
 
 	telemetry.Printf(ctx, "Got %d procurements after deduplication", len(procurements))
+	span.SetAttributes(attribute.Int("apotek.procurements.count", len(procurements)))
 
 	chunkNum := 1
 	for chunk := range slices.Chunk(procurements, upsertToDBBatchSize) {
@@ -136,6 +150,7 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 	}
 
 	telemetry.Printf(ctx, "Enqueued %d drug refreshes", len(refreshes))
+	span.SetAttributes(attribute.Int("apotek.drug_refreshes.count", len(refreshes)))
 
 	return nil
 }

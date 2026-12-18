@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
@@ -169,18 +170,25 @@ func (s *Service) GetSalesStatisticsBetweenTime(ctx context.Context, from time.T
 }
 
 // DumpSalesBetweenDatesFromVmedisToDB dumps the sales between the given dates from Vmedis to the DB.
-func (s *Service) DumpSalesBetweenDatesFromVmedisToDB(ctx context.Context, startDate time.Time, endDate time.Time) error {
+func (s *Service) DumpSalesBetweenDatesFromVmedisToDB(ctx context.Context, startDate time.Time, endDate time.Time) (err error) {
+	ctx, span := telemetry.StartSpan(ctx, "sale.DumpSalesBetweenDatesFromVmedisToDB", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
 	telemetry.Printf(ctx, "Dumping sales between %s and %s from Vmedis to DB", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 
 	vmedisSales, err := s.vmedis.GetAllSalesBetweenDates(ctx, startDate, endDate)
 	if err != nil {
 		return fmt.Errorf("get sales from vmedis: %w", err)
 	}
+	span.SetAttributes(attribute.Int("apotek.sales.count", len(vmedisSales)))
 
 	return s.dumpSalesToDB(ctx, vmedisSales)
 }
 
-func (s *Service) dumpSalesToDB(ctx context.Context, vmedisSales []vmedisv2.Sale) error {
+func (s *Service) dumpSalesToDB(ctx context.Context, vmedisSales []vmedisv2.Sale) (err error) {
+	ctx, span := telemetry.StartSpan(ctx, "sale.dumpSalesToDB", attribute.Int("apotek.sales.count", len(vmedisSales)))
+	defer telemetry.EndSpan(span, &err)
+
 	telemetry.Printf(ctx, "Got %d sales from Vmedis, dumping to DB", len(vmedisSales))
 
 	vmedisSales = s.makeSalesInvoiceNumbersUnique(vmedisSales)
@@ -209,6 +217,7 @@ func (s *Service) dumpSalesToDB(ctx context.Context, vmedisSales []vmedisv2.Sale
 		}
 	}
 
+	span.SetAttributes(attribute.Int("apotek.sales.batches", totalBatches), attribute.Int("apotek.drug_refreshes.count", len(refreshes)))
 	if err := s.drugQueue.EnqueueRefreshByVmedisCode(ctx, refreshes); err != nil {
 		return fmt.Errorf("enqueue drug refreshes: %w", err)
 	}
@@ -316,7 +325,10 @@ func (s *Service) softDeleteSalesMissingFromVmedis(ctx context.Context, date tim
 	return deleted, nil
 }
 
-func (s *Service) DumpTodaySalesStatisticsFromVmedisToDB(ctx context.Context) error {
+func (s *Service) DumpTodaySalesStatisticsFromVmedisToDB(ctx context.Context) (err error) {
+	ctx, span := telemetry.StartSpan(ctx, "sale.DumpTodaySalesStatisticsFromVmedisToDB")
+	defer telemetry.EndSpan(span, &err)
+
 	telemetry.Println(ctx, "Dumping today's sales statistics from Vmedis to DB")
 
 	stats, err := s.getTodaySalesStatisticsFromVmedis(ctx)
@@ -332,8 +344,10 @@ func (s *Service) DumpTodaySalesStatisticsFromVmedisToDB(ctx context.Context) er
 	return nil
 }
 
-func (s *Service) getTodaySalesStatisticsFromVmedis(ctx context.Context) (Statistics, error) {
+func (s *Service) getTodaySalesStatisticsFromVmedis(ctx context.Context) (_ Statistics, err error) {
 	now := time.Now()
+	ctx, span := telemetry.StartSpan(ctx, "sale.getTodaySalesStatisticsFromVmedis", attribute.String("apotek.date", now.Format(time.DateOnly)))
+	defer telemetry.EndSpan(span, &err)
 
 	vmedisStats, err := s.vmedis.GetSalesStatistics(ctx, now, now)
 	if err != nil {
@@ -356,25 +370,37 @@ func (s *Service) WithLastDumps(lastDumps *dumpstatus.Store) *Service {
 // run covering these dates goes on joins it, and one while a run over other
 // dates goes on fails with dumpstatus.ErrRunConflict. The caller polls
 // SalesDumpStatus until it isn't running (see dumpstatus.Store.StartRun).
-func (s *Service) StartSalesDump(ctx context.Context, from time.Time, until time.Time) (dumpstatus.RunStatus, error) {
+func (s *Service) StartSalesDump(ctx context.Context, from time.Time, until time.Time) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "sale.StartSalesDump", telemetry.DateRange(from.Format(time.DateOnly), until.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
 	return s.lastDumps.StartRun(ctx, dumpstatus.Sales, from, until, s.dumpSalesOnRequest)
 }
 
 // SalesDumpStatus reports the on-demand sales dump: the running run, the
 // last finished one and when the sales were last dumped.
-func (s *Service) SalesDumpStatus(ctx context.Context) (dumpstatus.RunStatus, error) {
+func (s *Service) SalesDumpStatus(ctx context.Context) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "sale.SalesDumpStatus")
+	defer telemetry.EndSpan(span, &err)
+
 	return s.lastDumps.RunStatus(ctx, dumpstatus.Sales)
 }
 
 // StopSalesDump asks the running on-demand sales dump to stop.
-func (s *Service) StopSalesDump(ctx context.Context) (dumpstatus.RunStatus, error) {
+func (s *Service) StopSalesDump(ctx context.Context) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "sale.StopSalesDump")
+	defer telemetry.EndSpan(span, &err)
+
 	return s.lastDumps.StopRun(ctx, dumpstatus.Sales)
 }
 
 // dumpSalesOnRequest dumps the sales of the dates, then, when they include
 // today, today's statistics. The statistics are cheap and only refreshed
 // along: their failure doesn't fail the run, whose point is the sales.
-func (s *Service) dumpSalesOnRequest(ctx context.Context, from time.Time, until time.Time) error {
+func (s *Service) dumpSalesOnRequest(ctx context.Context, from time.Time, until time.Time) (err error) {
+	ctx, span := telemetry.StartSpan(ctx, "sale.dumpSalesOnRequest", telemetry.DateRange(from.Format(time.DateOnly), until.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
 	if s.dumpSales != nil {
 		return s.dumpSales(ctx, from, until)
 	}

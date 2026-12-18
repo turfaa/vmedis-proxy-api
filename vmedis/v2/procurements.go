@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"golang.org/x/sync/errgroup"
 )
@@ -71,7 +73,10 @@ const (
 // parts are used.
 // It calls the endpoints the "Lap Pembelian Obat" v2 report page
 // (/apt-lap-pembelian-obat-v2) gets its rows and their details from.
-func (c *Client) GetAllProcurementsBetweenDates(ctx context.Context, startDate, endDate time.Time) ([]Procurement, error) {
+func (c *Client) GetAllProcurementsBetweenDates(ctx context.Context, startDate, endDate time.Time) (_ []Procurement, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.GetAllProcurementsBetweenDates", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
 	dates := fmt.Sprintf("%s - %s", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 
 	var rows []procurementRow
@@ -92,6 +97,7 @@ func (c *Client) GetAllProcurementsBetweenDates(ctx context.Context, startDate, 
 	}
 
 	telemetry.Printf(ctx, "Got %d procurements %s, getting their units", len(rows), dates)
+	span.SetAttributes(attribute.Int("apotek.procurements.count", len(rows)))
 
 	procurements := make([]Procurement, len(rows))
 	g, gctx := errgroup.WithContext(ctx)
@@ -125,11 +131,14 @@ func (c *Client) GetAllProcurementsBetweenDates(ctx context.Context, startDate, 
 	return procurements, nil
 }
 
-func (c *Client) getProcurementsPage(ctx context.Context, startDate, endDate time.Time, offset int) ([]procurementRow, error) {
+func (c *Client) getProcurementsPage(ctx context.Context, startDate, endDate time.Time, offset int) (_ []procurementRow, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.getProcurementsPage", append(telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly)), attribute.Int("apotek.page.offset", offset), attribute.Int("apotek.page.limit", procurementsPageSize))...)
+	defer telemetry.EndSpan(span, &err)
+
 	var res struct {
 		Data []procurementRow `json:"data"`
 	}
-	err := c.callReport(ctx, "laporan-transaksi-pembelian-obat-batch/index-v2", map[string]any{
+	err = c.callReport(ctx, "laporan-transaksi-pembelian-obat-batch/index-v2", map[string]any{
 		"app_jenis":    1,
 		"tanggalawal":  startDate.Format(time.DateOnly),
 		"tanggalakhir": endDate.Format(time.DateOnly),
@@ -139,7 +148,10 @@ func (c *Client) getProcurementsPage(ctx context.Context, startDate, endDate tim
 	return res.Data, err
 }
 
-func (c *Client) getProcurementUnits(ctx context.Context, procurementID int) ([]ProcurementUnit, error) {
+func (c *Client) getProcurementUnits(ctx context.Context, procurementID int) (_ []ProcurementUnit, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.getProcurementUnits", attribute.Int("vmedis.procurement_id", procurementID))
+	defer telemetry.EndSpan(span, &err)
+
 	var res struct {
 		Data []procurementUnitRow `json:"data"`
 	}
