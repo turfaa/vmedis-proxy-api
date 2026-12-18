@@ -1,7 +1,6 @@
 package sale
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -87,42 +86,32 @@ func (s *ApiHandler) GetSalesStatisticsSensors(c *gin.Context) {
 	c.JSON(200, sensors.ToStatisticsSensorsResponse())
 }
 
-// GetTodaySalesDump reports the state of the on-demand dump of today's sales.
-func (h *ApiHandler) GetTodaySalesDump(c *gin.Context) {
-	status, err := h.service.TodaySalesDumpStatus(c.Request.Context())
-	if err != nil {
-		respondTodayDumpError(c, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, status)
+// GetSalesDump reports the state of the on-demand sales dump.
+func (h *ApiHandler) GetSalesDump(c *gin.Context) {
+	status, err := h.service.SalesDumpStatus(c.Request.Context())
+	dumpstatus.RespondRun(c, status, err)
 }
 
-// DumpTodaySales starts an on-demand dump of today's sales (see
-// Service.StartTodaySalesDump): 202 while one runs, which the caller polls
-// with GET /sales/dump, or 200 when none was needed.
-func (h *ApiHandler) DumpTodaySales(c *gin.Context) {
-	status, err := h.service.StartTodaySalesDump(c.Request.Context())
+// DumpSales starts an on-demand dump of the sales between the `from` and
+// `until` dates (today when not given; see Service.StartSalesDump): 202
+// while it runs, which the caller polls with GET /sales/dump, 200 when none
+// was needed, 409 while a dump over other dates runs.
+func (h *ApiHandler) DumpSales(c *gin.Context) {
+	from, until, err := time2.GetTimeRangeFromQuery(c)
 	if err != nil {
-		respondTodayDumpError(c, err)
+		gin2.RespondError(c, http.StatusBadRequest, err)
 		return
 	}
 
-	code := http.StatusOK
-	if status.Running {
-		code = http.StatusAccepted
-	}
-
-	c.JSON(code, status)
+	status, err := h.service.StartSalesDump(c.Request.Context(), from, until)
+	dumpstatus.RespondRun(c, status, err)
 }
 
-func respondTodayDumpError(c *gin.Context, err error) {
-	if errors.Is(err, ErrTodayDumpUnavailable) {
-		gin2.RespondError(c, http.StatusServiceUnavailable, err)
-		return
-	}
-
-	gin2.RespondError(c, http.StatusInternalServerError, err)
+// StopSalesDump asks the running on-demand sales dump to stop: 202 until it
+// has, which the caller polls with GET /sales/dump.
+func (h *ApiHandler) StopSalesDump(c *gin.Context) {
+	status, err := h.service.StopSalesDump(c.Request.Context())
+	dumpstatus.RespondRun(c, status, err)
 }
 
 func NewApiHandler(service *Service) *ApiHandler {

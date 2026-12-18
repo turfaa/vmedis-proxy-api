@@ -3,7 +3,6 @@ package sale
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,14 +16,12 @@ import (
 )
 
 type dumpFixture struct {
-	router  *gin.Engine
-	store   *dumpstatus.Store
-	handler *ApiHandler
-	// calls receives the time of each dump; release lets it finish with
+	router *gin.Engine
+	store  *dumpstatus.Store
+	// calls receives the dates of each dump; release lets it finish with
 	// the given error.
-	calls   chan time.Time
+	calls   chan [2]string
 	release chan error
-	done    chan struct{}
 }
 
 func newDumpFixture(t *testing.T) *dumpFixture {
@@ -37,151 +34,133 @@ func newDumpFixture(t *testing.T) *dumpFixture {
 
 	f := &dumpFixture{
 		store:   dumpstatus.NewStore(client),
-		calls:   make(chan time.Time, 10),
-		release: make(chan error),
-		done:    make(chan struct{}, 10),
+		calls:   make(chan [2]string, 10),
+		release: make(chan error, 10),
 	}
 	service := NewService(nil, nil, nil, nil).WithLastDumps(f.store)
-	f.handler = NewApiHandler(service)
-	service.dumpToday = func(ctx context.Context) error {
-		f.calls <- time.Now()
-		err := <-f.release
-		// Signal after the deferred FinishRun has had a chance: the test
-		// waits on Running instead of on this.
-		f.done <- struct{}{}
-		return err
+	service.dumpSales = func(ctx context.Context, from, until time.Time) error {
+		f.calls <- [2]string{from.Format(time.DateOnly), until.Format(time.DateOnly)}
+		select {
+		case err := <-f.release:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
+	handler := NewApiHandler(service)
 
 	f.router = gin.New()
-	f.router.GET("/sales/dump", f.handler.GetTodaySalesDump)
-	f.router.POST("/sales/dump", f.handler.DumpTodaySales)
+	f.router.GET("/sales/dump", handler.GetSalesDump)
+	f.router.POST("/sales/dump", handler.DumpSales)
+	f.router.DELETE("/sales/dump", handler.StopSalesDump)
 	return f
 }
 
-func (f *dumpFixture) do(t *testing.T, method string) (int, TodaySalesDumpStatus) {
+func (f *dumpFixture) do(t *testing.T, method, query string) (int, dumpstatus.RunStatus) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	f.router.ServeHTTP(w, httptest.NewRequest(method, "/sales/dump", nil))
+	f.router.ServeHTTP(w, httptest.NewRequest(method, "/sales/dump"+query, nil))
 
-	var status TodaySalesDumpStatus
+	var status dumpstatus.RunStatus
 	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
-		t.Fatalf("%s /sales/dump: decode %q: %s", method, w.Body.String(), err)
+		t.Fatalf("%s /sales/dump%s: decode %q: %s", method, query, w.Body.String(), err)
 	}
 	return w.Code, status
 }
 
-func (f *dumpFixture) waitStopped(t *testing.T) {
+func (f *dumpFixture) waitStopped(t *testing.T) dumpstatus.RunStatus {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, running, _ := f.store.Running(context.Background(), dumpstatus.Sales); !running {
-			return
+		if code, status := f.do(t, http.MethodGet, ""); code == http.StatusOK && !status.Running {
+			return status
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("the sync is still running")
+	t.Fatal("the dump is still running")
+	return dumpstatus.RunStatus{}
 }
 
-// A sync starts one background dump of today's sales, a second request joins
-// it, and the status reports it running until it ends and records the dump.
-func TestDumpTodaySalesRunsOnceAndRecordsSuccess(t *testing.T) {
+// Without dates, the dump is of today's sales, as the ED sales page wants it;
+// a second request joins it, and a success records the sales dump.
+func TestDumpSalesDefaultsToToday(t *testing.T) {
 	f := newDumpFixture(t)
+	today := time.Now().Format(time.DateOnly)
 
-	code, status := f.do(t, http.MethodPost)
+	code, status := f.do(t, http.MethodPost, "")
 	if code != http.StatusAccepted || !status.Running || status.StartedAt == nil {
-		t.Fatalf("first sync: got %d %+v, want 202 running", code, status)
+		t.Fatalf("first dump: got %d %+v, want 202 running", code, status)
+	}
+	if got := <-f.calls; got != [2]string{today, today} {
+		t.Fatalf("dumped %v, want today", got)
 	}
 
-	<-f.calls
-
-	code, second := f.do(t, http.MethodPost)
-	if code != http.StatusAccepted || !second.Running || !second.StartedAt.Equal(*status.StartedAt) {
-		t.Fatalf("second sync: got %d %+v, want 202 joining the first", code, second)
-	}
-
-	code, got := f.do(t, http.MethodGet)
-	if code != http.StatusOK || !got.Running || got.LastSyncedAt != nil {
-		t.Fatalf("status while running: got %d %+v", code, got)
+	code, second := f.do(t, http.MethodPost, "")
+	if code != http.StatusAccepted || !second.StartedAt.Equal(*status.StartedAt) {
+		t.Fatalf("second dump: got %d %+v, want 202 joining the first", code, second)
 	}
 
 	f.release <- nil
-	<-f.done
-	f.waitStopped(t)
-
-	select {
-	case <-f.calls:
-		t.Fatal("the second request started another dump")
-	default:
+	done := f.waitStopped(t)
+	if done.LastSyncedAt == nil || done.LastSyncedAt.Before(status.StartedAt.Add(-time.Second)) {
+		t.Fatalf("after the dump: %+v, want a recent lastSyncedAt", done)
 	}
 
-	code, got = f.do(t, http.MethodGet)
-	if code != http.StatusOK || got.Running || got.LastSyncedAt == nil || got.LastSyncedAt.Before(status.StartedAt.Add(-time.Second)) {
-		t.Fatalf("status after the sync: got %d %+v, want stopped with a recent lastSyncedAt", code, got)
-	}
-
-	// Right after a dump, a sync starts nothing.
-	code, got = f.do(t, http.MethodPost)
-	if code != http.StatusOK || got.Running || got.LastSyncedAt == nil {
-		t.Fatalf("sync within the cooldown: got %d %+v, want 200 not running", code, got)
-	}
-	select {
-	case <-f.calls:
-		t.Fatal("a sync within the cooldown started a dump")
-	default:
+	// Right after, a request starts nothing.
+	if code, got := f.do(t, http.MethodPost, ""); code != http.StatusOK || got.Running {
+		t.Fatalf("within the cooldown: got %d %+v, want 200 not running", code, got)
 	}
 }
 
-// A failed sync stops running without recording a dump, and the next request
-// can start again.
-func TestDumpTodaySalesFailureRecordsNothing(t *testing.T) {
+// The dates of the list page are dumped; a request for other dates while it
+// runs conflicts, and DELETE stops it.
+func TestDumpSalesOfDatesAndStop(t *testing.T) {
 	f := newDumpFixture(t)
 
-	if code, _ := f.do(t, http.MethodPost); code != http.StatusAccepted {
-		t.Fatalf("sync: got %d, want 202", code)
+	code, status := f.do(t, http.MethodPost, "?from=2026-11-01&until=2026-11-30")
+	if code != http.StatusAccepted || *status.From != "2026-11-01" || *status.Until != "2026-11-30" {
+		t.Fatalf("dump: got %d %+v", code, status)
 	}
-	<-f.calls
-	f.release <- errors.New("vmedis is down")
-	<-f.done
-	f.waitStopped(t)
-
-	code, got := f.do(t, http.MethodGet)
-	if code != http.StatusOK || got.Running || got.LastSyncedAt != nil {
-		t.Fatalf("status after a failure: got %d %+v, want stopped and never synced", code, got)
+	if got := <-f.calls; got != [2]string{"2026-11-01", "2026-11-30"} {
+		t.Fatalf("dumped %v", got)
 	}
 
-	if code, _ := f.do(t, http.MethodPost); code != http.StatusAccepted {
-		t.Fatalf("sync after a failure: got %d, want 202", code)
+	if code, got := f.do(t, http.MethodPost, ""); code != http.StatusConflict || *got.From != "2026-11-01" {
+		t.Fatalf("today while November runs: got %d %+v, want 409 showing November", code, got)
 	}
-	<-f.calls
-	f.release <- nil
-	<-f.done
-	f.waitStopped(t)
+
+	code, stopping := f.do(t, http.MethodDelete, "")
+	if code != http.StatusAccepted || !stopping.StopRequested {
+		t.Fatalf("stop: got %d %+v, want 202 with the stop requested", code, stopping)
+	}
+
+	done := f.waitStopped(t)
+	if done.LastRun == nil || done.LastRun.Outcome != dumpstatus.OutcomeStopped || done.LastSyncedAt != nil {
+		t.Fatalf("after the stop: %+v", done)
+	}
 }
 
-// An old dump doesn't hold a sync back.
-func TestDumpTodaySalesAfterCooldown(t *testing.T) {
+func TestDumpSalesRejectsBadDates(t *testing.T) {
 	f := newDumpFixture(t)
 
-	old := time.Now().Add(-todayDumpCooldown - time.Minute)
-	if err := f.store.MarkSuccess(context.Background(), dumpstatus.Sales, old); err != nil {
-		t.Fatal(err)
+	w := httptest.NewRecorder()
+	f.router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sales/dump?from=2026-12-10&until=2026-12-01", nil))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("backwards range: got %d, want 400", w.Code)
 	}
 
-	code, got := f.do(t, http.MethodPost)
-	if code != http.StatusAccepted || !got.Running || got.LastSyncedAt == nil {
-		t.Fatalf("sync after an old dump: got %d %+v, want 202 running with the old lastSyncedAt", code, got)
+	w = httptest.NewRecorder()
+	f.router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sales/dump?from=nope", nil))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("bad date: got %d, want 400", w.Code)
 	}
-	<-f.calls
-	f.release <- nil
-	<-f.done
-	f.waitStopped(t)
 }
 
-func TestDumpTodaySalesWithoutStore(t *testing.T) {
+func TestDumpSalesWithoutStore(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	h := NewApiHandler(NewService(nil, nil, nil, nil))
-	router.POST("/sales/dump", h.DumpTodaySales)
+	router.POST("/sales/dump", h.DumpSales)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sales/dump", nil))

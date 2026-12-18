@@ -18,12 +18,12 @@ func (r DumpProcurementsRequest) ExtractDates() (time.Time, time.Time, error) {
 		return time.Now().AddDate(0, 0, -14), time.Now(), nil
 	}
 
-	startDate, err := time.Parse(time.DateOnly, r.StartDate)
+	startDate, err := time.ParseInLocation(time.DateOnly, r.StartDate, time.Local)
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("parse start date '%s': %w", r.StartDate, err)
 	}
 
-	endDate, err := time.Parse(time.DateOnly, r.EndDate)
+	endDate, err := time.ParseInLocation(time.DateOnly, r.EndDate, time.Local)
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("parse end date '%s': %w", r.EndDate, err)
 	}

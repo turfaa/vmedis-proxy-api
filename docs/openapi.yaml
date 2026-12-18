@@ -275,20 +275,27 @@ paths:
 
   /api/v1/sales/dump:
     get:
-      operationId: getTodaySalesDump
+      operationId: getSalesDump
       tags: [Sales]
       summary: Get the status of the on-demand sales dump
       description: |
-        Tells whether an on-demand sync of today's sales is running and when the
-        sales dump (scheduled or on demand) last succeeded. Requires the `admin`
+        Tells whether an on-demand sales dump is running (and over which
+        dates), how the last one ended, and when the sales dump (scheduled or
+        on demand) last succeeded over dates up to today. Requires the `admin`
         or `staff` role.
       responses:
         '200':
-          description: The sync status.
+          description: No dump is running.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SalesSyncStatus'
+                $ref: '#/components/schemas/DumpRunStatus'
+        '202':
+          description: A dump is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -296,31 +303,74 @@ paths:
         '503':
           description: The dump status store is not configured.
     post:
-      operationId: dumpTodaySales
+      operationId: dumpSales
       tags: [Sales]
-      summary: Dump today's sales from Vmedis now
+      summary: Dump the sales of some dates from Vmedis now
       description: |
-        Dumps today's sales (with their lines) and today's sales statistics
-        from Vmedis in the background, so a sale made minutes ago can be found
-        without waiting for the scheduled dump.
-        Answers 202 with the running sync; poll `GET /api/v1/sales/dump` until
-        `running` is false. The sync succeeded if `lastSyncedAt` is then at or
-        after `startedAt`. Only one sync runs at a time: a request while one
-        runs joins it. If the sales were dumped less than a minute ago, nothing
-        starts and the answer is 200. Requires the `admin` or `staff` role.
+        Dumps the sales (with their lines) from `from` to `until` from Vmedis
+        in the background, and today's sales statistics when the dates include
+        today. Without dates, today's sales are dumped, so a sale made minutes
+        ago can be found without waiting for the scheduled dump. At most 366
+        days at once.
+        Answers 202 with the running dump; poll `GET /api/v1/sales/dump` until
+        `running` is false, then read `lastRun.outcome` (or, for today, check
+        that `lastSyncedAt` is at or after `startedAt`). Only one dump runs at
+        a time: a request whose dates the running dump covers joins it, any
+        other answers 409. If the same dates (or, for today alone, the sales)
+        were dumped less than a minute ago, nothing starts and the answer is
+        200. Requires the `admin` or `staff` role.
+      parameters:
+        - $ref: '#/components/parameters/FromQuery'
+        - $ref: '#/components/parameters/UntilQuery'
       responses:
         '200':
-          description: The sales were dumped less than a minute ago; nothing started.
+          description: The dates were dumped less than a minute ago; nothing started.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SalesSyncStatus'
+                $ref: '#/components/schemas/DumpRunStatus'
         '202':
-          description: A sync is running (just started, or joined).
+          description: A dump is running (just started, or joined).
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SalesSyncStatus'
+                $ref: '#/components/schemas/DumpRunStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A dump over other dates is running (or being stopped).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: The dump status store is not configured.
+    delete:
+      operationId: stopSalesDump
+      tags: [Sales]
+      summary: Stop the running on-demand sales dump
+      description: |
+        Asks the running dump to stop; it does within a few seconds, and
+        `lastRun.outcome` is then `stopped`. What it dumped so far stays.
+        Asking when none runs does nothing. Requires the `admin` or `staff`
+        role.
+      responses:
+        '200':
+          description: No dump is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '202':
+          description: The dump is stopping; poll `GET /api/v1/sales/dump`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -494,13 +544,42 @@ paths:
           $ref: '#/components/responses/InternalServerError'
 
   /api/v1/procurements/dump:
+    get:
+      operationId: getProcurementsDump
+      tags: [Procurements]
+      summary: Get the status of the on-demand procurements dump
+      description: Like `GET /api/v1/sales/dump`, for procurements.
+      responses:
+        '200':
+          description: No dump is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '202':
+          description: A dump is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: The dump status store is not configured.
     post:
       operationId: dumpProcurements
       tags: [Procurements]
-      summary: Dump procurements
+      summary: Dump the procurements of some dates from Vmedis now
       description: |
-        Asynchronously dumps procurements between the given dates from Vmedis to the database.
-        When the body is empty or dates are missing, the range defaults to the last 14 days.
+        Dumps the procurements from `from` to `until` (or the body's
+        `startDate` and `endDate`) from Vmedis in the background. Without
+        dates, the last 14 days are dumped. Runs like `POST
+        /api/v1/sales/dump`: 202 while it runs, joined by requests it covers,
+        409 for other dates, 200 when the same dates were dumped less than a
+        minute ago.
+      parameters:
+        - $ref: '#/components/parameters/FromQuery'
+        - $ref: '#/components/parameters/UntilQuery'
       requestBody:
         required: false
         content:
@@ -509,9 +588,51 @@ paths:
               $ref: '#/components/schemas/DumpProcurementsRequest'
       responses:
         '200':
-          $ref: '#/components/responses/Message'
+          description: The dates were dumped less than a minute ago; nothing started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '202':
+          description: A dump is running (just started, or joined).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '409':
+          description: A dump over other dates is running (or being stopped).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: The dump status store is not configured.
+    delete:
+      operationId: stopProcurementsDump
+      tags: [Procurements]
+      summary: Stop the running on-demand procurements dump
+      description: Like `DELETE /api/v1/sales/dump`, for procurements.
+      responses:
+        '200':
+          description: No dump is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '202':
+          description: The dump is stopping; poll `GET /api/v1/procurements/dump`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: The dump status store is not configured.
 
   /api/v1/procurements/purchase-orders/options:
     get:
@@ -2862,22 +2983,76 @@ components:
           type: array
           items: {type: string}
 
-    SalesSyncStatus:
+    DumpRunStatus:
       type: object
-      required: [running, startedAt, lastSyncedAt]
+      required: [running, from, until, startedAt, stopRequested, lastSyncedAt, lastRun]
       properties:
         running:
           type: boolean
+        from:
+          type: string
+          format: date
+          nullable: true
+          description: First date the running dump covers. Null when none runs.
+        until:
+          type: string
+          format: date
+          nullable: true
+          description: Last date (inclusive) the running dump covers. Null when none runs.
         startedAt:
           type: string
           format: date-time
           nullable: true
-          description: When the running sync started. Null when none runs.
+          description: When the running dump started. Null when none runs.
+        stopRequested:
+          type: boolean
+          description: The running dump was asked to stop and hasn't yet.
         lastSyncedAt:
           type: string
           format: date-time
           nullable: true
-          description: When the sales dump last succeeded. Null when unknown.
+          description: |
+            When the dump (scheduled, or on demand over dates up to today)
+            last succeeded. Null when unknown.
+        lastRun:
+          allOf:
+            - $ref: '#/components/schemas/DumpRunResult'
+          nullable: true
+          description: The last finished on-demand dump. Null when none is recorded.
+
+    DumpRunResult:
+      type: object
+      required: [id, from, until, startedAt, finishedAt, outcome]
+      properties:
+        id:
+          type: string
+        from:
+          type: string
+          format: date
+        until:
+          type: string
+          format: date
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          enum: [succeeded, failed, stopped]
+        error:
+          type: string
+          description: Why a failed dump failed.
+
+    DumpRunConflict:
+      allOf:
+        - $ref: '#/components/schemas/DumpRunStatus'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: string
 
     CreateJournalEntryRequest:
       type: object

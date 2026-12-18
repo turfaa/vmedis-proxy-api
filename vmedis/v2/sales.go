@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"golang.org/x/sync/errgroup"
 )
@@ -62,7 +64,10 @@ const (
 // with their units. Only the date parts are used.
 // It calls the endpoints the "Lap Penjualan Obat" v2 report page
 // (/apt-lap-penjualanobat-batch-v2) gets its rows and their details from.
-func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate time.Time) ([]Sale, error) {
+func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate time.Time) (_ []Sale, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.GetAllSalesBetweenDates", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
 	dates := fmt.Sprintf("%s - %s", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
 
 	telemetry.Printf(ctx, "Getting salesmen")
@@ -90,6 +95,7 @@ func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate
 	}
 
 	telemetry.Printf(ctx, "Got %d sales %s, getting their units", len(rows), dates)
+	span.SetAttributes(attribute.Int("apotek.sales.count", len(rows)))
 
 	sales := make([]Sale, len(rows))
 	g, gctx := errgroup.WithContext(ctx)
@@ -123,9 +129,12 @@ func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate
 	return sales, nil
 }
 
-func (c *Client) getSalesPage(ctx context.Context, startDate, endDate time.Time, offset int) ([]saleRow, error) {
+func (c *Client) getSalesPage(ctx context.Context, startDate, endDate time.Time, offset int) (_ []saleRow, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.getSalesPage", append(telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly)), attribute.Int("apotek.page.offset", offset), attribute.Int("apotek.page.limit", salesPageSize))...)
+	defer telemetry.EndSpan(span, &err)
+
 	var rows []saleRow
-	err := c.callReport(ctx, "apt-lap-penjualanobat-batch/index-v3", map[string]any{
+	err = c.callReport(ctx, "apt-lap-penjualanobat-batch/index-v3", map[string]any{
 		"tanggalawal":  startDate.Format(time.DateOnly),
 		"tanggalakhir": endDate.Format(time.DateOnly),
 		"limit":        salesPageSize,
@@ -134,7 +143,10 @@ func (c *Client) getSalesPage(ctx context.Context, startDate, endDate time.Time,
 	return rows, err
 }
 
-func (c *Client) getSaleUnits(ctx context.Context, saleID int) ([]SaleUnit, error) {
+func (c *Client) getSaleUnits(ctx context.Context, saleID int) (_ []SaleUnit, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.getSaleUnits", attribute.Int("vmedis.sale_id", saleID))
+	defer telemetry.EndSpan(span, &err)
+
 	var rows []saleUnitRow
 	if err := c.callReport(ctx, "apt-lap-penjualanobat-batch/indexdetail-v2", map[string]any{"pjid": saleID}, &rows); err != nil {
 		return nil, err
@@ -157,7 +169,10 @@ func (c *Client) getSaleUnits(ctx context.Context, saleID int) ([]SaleUnit, erro
 
 // getSalesmen returns the names of the users who can be a sale's salesman,
 // by their user id.
-func (c *Client) getSalesmen(ctx context.Context) (map[string]string, error) {
+func (c *Client) getSalesmen(ctx context.Context) (_ map[string]string, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.getSalesmen")
+	defer telemetry.EndSpan(span, &err)
+
 	var rows []struct {
 		UserID string `json:"user_id"`
 		Name   string `json:"nama_lengkap"`

@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/attribute"
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/drug"
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
@@ -27,6 +29,54 @@ type Service struct {
 	vmedisV2        *vmedisv2.Client
 	drugQueue       DrugRefreshQueue
 	drugUnitsGetter DrugUnitsGetter
+	// lastDumps records the dumps' last successes and on-demand runs, for
+	// the on-demand procurements dump. Nil when not configured.
+	lastDumps *dumpstatus.Store
+	// dumpProcurements replaces DumpProcurementsBetweenDatesFromVmedisToDB
+	// in the on-demand dump, in tests.
+	dumpProcurements dumpstatus.RunFunc
+}
+
+// WithLastDumps gives the service the store of the dumps' last successes and
+// on-demand runs, which the on-demand procurements dump needs.
+func (s *Service) WithLastDumps(lastDumps *dumpstatus.Store) *Service {
+	s.lastDumps = lastDumps
+	return s
+}
+
+// StartProcurementsDump dumps the procurements from from to until (dates)
+// from Vmedis in the background. Only one run goes at a time: a call while a
+// run covering these dates goes on joins it, and one while a run over other
+// dates goes on fails with dumpstatus.ErrRunConflict. The caller polls
+// ProcurementsDumpStatus until it isn't running (see
+// dumpstatus.Store.StartRun).
+func (s *Service) StartProcurementsDump(ctx context.Context, from time.Time, until time.Time) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "procurement.Service.StartProcurementsDump", telemetry.DateRange(from.Format(time.DateOnly), until.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
+	dump := s.dumpProcurements
+	if dump == nil {
+		dump = s.DumpProcurementsBetweenDatesFromVmedisToDB
+	}
+	return s.lastDumps.StartRun(ctx, dumpstatus.Procurements, from, until, dump)
+}
+
+// ProcurementsDumpStatus reports the on-demand procurements dump: the
+// running run, the last finished one and when the procurements were last
+// dumped.
+func (s *Service) ProcurementsDumpStatus(ctx context.Context) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "procurement.Service.ProcurementsDumpStatus")
+	defer telemetry.EndSpan(span, &err)
+
+	return s.lastDumps.RunStatus(ctx, dumpstatus.Procurements)
+}
+
+// StopProcurementsDump asks the running on-demand procurements dump to stop.
+func (s *Service) StopProcurementsDump(ctx context.Context) (_ dumpstatus.RunStatus, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "procurement.Service.StopProcurementsDump")
+	defer telemetry.EndSpan(span, &err)
+
+	return s.lastDumps.StopRun(ctx, dumpstatus.Procurements)
 }
 
 func (s *Service) GetAggregatedProcurementsBetweenTime(ctx context.Context, from time.Time, to time.Time) ([]AggregatedProcurement, error) {
@@ -55,7 +105,10 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 	ctx context.Context,
 	startDate time.Time,
 	endDate time.Time,
-) error {
+) (err error) {
+	ctx, span := telemetry.StartSpan(ctx, "procurement.Service.DumpProcurementsBetweenDatesFromVmedisToDB", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
+	defer telemetry.EndSpan(span, &err)
+
 	telemetry.Printf(ctx, "Dumping procurements from %s to %s from vmedis to DB", startDate, endDate)
 
 	procurements, err := s.vmedisV2.GetAllProcurementsBetweenDates(ctx, startDate, endDate)
@@ -68,6 +121,7 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 	procurements = deduplicateProcurementsPickGreatestTotal(procurements)
 
 	telemetry.Printf(ctx, "Got %d procurements after deduplication", len(procurements))
+	span.SetAttributes(attribute.Int("apotek.procurements.count", len(procurements)))
 
 	chunkNum := 1
 	for chunk := range slices.Chunk(procurements, upsertToDBBatchSize) {
@@ -96,6 +150,7 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 	}
 
 	telemetry.Printf(ctx, "Enqueued %d drug refreshes", len(refreshes))
+	span.SetAttributes(attribute.Int("apotek.drug_refreshes.count", len(refreshes)))
 
 	return nil
 }
