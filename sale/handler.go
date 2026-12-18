@@ -1,14 +1,13 @@
 package sale
 
 import (
-	"context"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
-	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
 
@@ -88,18 +87,42 @@ func (s *ApiHandler) GetSalesStatisticsSensors(c *gin.Context) {
 	c.JSON(200, sensors.ToStatisticsSensorsResponse())
 }
 
-func (s *ApiHandler) DumpTodaySales(c *gin.Context) {
-	// The dump outlives the request: keep its trace, not its cancellation.
-	ctx := context.WithoutCancel(c.Request.Context())
-	go func() {
-		if err := s.service.DumpTodaySalesStatisticsFromVmedisToDB(ctx); err != nil {
-			telemetry.Printf(ctx, "Error dumping today's sales: %s", err)
-		}
-	}()
+// GetTodaySalesDump reports the state of the on-demand dump of today's sales.
+func (h *ApiHandler) GetTodaySalesDump(c *gin.Context) {
+	status, err := h.service.TodaySalesDumpStatus(c.Request.Context())
+	if err != nil {
+		respondTodayDumpError(c, err)
+		return
+	}
 
-	c.JSON(200, gin.H{
-		"message": "dumping today's sales",
-	})
+	c.JSON(http.StatusOK, status)
+}
+
+// DumpTodaySales starts an on-demand dump of today's sales (see
+// Service.StartTodaySalesDump): 202 while one runs, which the caller polls
+// with GET /sales/dump, or 200 when none was needed.
+func (h *ApiHandler) DumpTodaySales(c *gin.Context) {
+	status, err := h.service.StartTodaySalesDump(c.Request.Context())
+	if err != nil {
+		respondTodayDumpError(c, err)
+		return
+	}
+
+	code := http.StatusOK
+	if status.Running {
+		code = http.StatusAccepted
+	}
+
+	c.JSON(code, status)
+}
+
+func respondTodayDumpError(c *gin.Context, err error) {
+	if errors.Is(err, ErrTodayDumpUnavailable) {
+		gin2.RespondError(c, http.StatusServiceUnavailable, err)
+		return
+	}
+
+	gin2.RespondError(c, http.StatusInternalServerError, err)
 }
 
 func NewApiHandler(service *Service) *ApiHandler {

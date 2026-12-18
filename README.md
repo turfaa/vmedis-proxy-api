@@ -80,7 +80,7 @@ Authentication is a simple `X-Email` header; requests without it are treated as 
 
 | Area | Examples |
 |------|----------|
-| Sales | `GET /api/v1/sales`, `GET /api/v1/sales/statistics`, `POST /api/v1/sales/dump` |
+| Sales | `GET /api/v1/sales`, `GET /api/v1/sales/statistics`, `GET`/`POST /api/v1/sales/dump` |
 | Drugs | `GET /api/v1/drugs`, `GET /api/v1/drugs/to-stock-opname`, `GET /api/v2/drugs` |
 | Procurements | `GET /api/v1/procurements/recommendations`, `GET /api/v1/procurements/invoice-calculators` |
 | Stock opnames | `GET /api/v1/stock-opnames`, `GET /api/v1/stock-opnames/summaries` |
