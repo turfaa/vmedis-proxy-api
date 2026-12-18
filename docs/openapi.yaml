@@ -166,6 +166,113 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/sales/units:
+    get:
+      operationId: searchSaleLines
+      tags: [Sales]
+      summary: Search sale lines
+      description: |
+        Returns the lines of the sales sold in the given time range (at most
+        31 days), most recent sale first, matching the invoice number or drug
+        name. Used by apotek-hris to record ED sales. Never cached.
+        Requires the `admin` or `staff` role.
+      parameters:
+        - $ref: '#/components/parameters/FromQuery'
+        - $ref: '#/components/parameters/UntilQuery'
+        - name: q
+          in: query
+          description: Matches the invoice number or drug name (case-insensitive, partial).
+          schema:
+            type: string
+        - name: discounted
+          in: query
+          description: When true, only lines with a discount above zero.
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: The matching sale lines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaleLinesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/sales/units/lookup:
+    get:
+      operationId: lookupSaleLines
+      tags: [Sales]
+      summary: Look up sale lines
+      description: |
+        Returns the sale lines named by the `line` parameters. Lines that don't
+        exist are left out. Never cached. Requires the `admin` or `staff` role.
+      parameters:
+        - name: line
+          in: query
+          required: true
+          description: '`<idInSale>:<invoiceNumber>`, repeated, 1 to 100 times.'
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: The sale lines that exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaleLinesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/sales/accounts:
+    get:
+      operationId: getSalesAccounts
+      tags: [Sales]
+      summary: Get sales accounts
+      description: |
+        Returns the distinct, non-empty salesman names and cashier usernames of
+        the sales sold since `since`. Requires the `admin` or `staff` role.
+      parameters:
+        - name: since
+          in: query
+          description: First day to look at. Defaults to 180 days ago.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The salesmen and cashiers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesAccounts'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/sales/statistics:
     get:
       operationId: getSalesStatistics
@@ -2669,6 +2776,47 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
 
   schemas:
+    SaleLine:
+      type: object
+      description: One line of a sale. Discount, tuslah and embalase are in rupiah.
+      required: [invoiceNumber, idInSale, soldAt, salesman, cashier, drugCode, drugName, batch, amount, unit, unitPrice, discount, tuslah, embalase, total]
+      properties:
+        invoiceNumber: {type: string}
+        idInSale: {type: integer}
+        soldAt: {type: string, format: date-time}
+        salesman: {type: string, description: The Vmedis full name of the salesman; empty when none.}
+        cashier: {type: string, description: The Vmedis username of the cashier.}
+        drugCode: {type: string}
+        drugName: {type: string}
+        batch: {type: string, description: 'Vmedis batch text, e.g. `<batch> (ED : <date>)`.'}
+        amount: {type: number}
+        unit: {type: string}
+        unitPrice: {type: number}
+        discount: {type: number}
+        tuslah: {type: number}
+        embalase: {type: number}
+        total: {type: number}
+
+    SaleLinesResponse:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleLine'
+
+    SalesAccounts:
+      type: object
+      required: [salesmen, cashiers]
+      properties:
+        salesmen:
+          type: array
+          items: {type: string}
+        cashiers:
+          type: array
+          items: {type: string}
+
     CreateJournalEntryRequest:
       type: object
       required: [date, description, creditAccountCode, debitAccountCode, amount]

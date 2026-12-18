@@ -119,6 +119,15 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				"/dump",
 				s.saleHandler.DumpTodaySales,
 			)
+
+			// Sale lines and accounts, for the ED sales bonus in apotek-hris.
+			// Never cached: a line sold a minute ago must be searchable.
+			saleLines := sales.Group("", auth.AllowedRoles(auth.RoleAdmin, auth.RoleStaff))
+			{
+				saleLines.GET("/units", s.saleHandler.SearchSaleLines)
+				saleLines.GET("/units/lookup", s.saleHandler.LookupSaleLines)
+				saleLines.GET("/accounts", s.saleHandler.GetSalesAccounts)
+			}
 		}
 
 		procurementsHandlers := v1.Group("/procurements")
