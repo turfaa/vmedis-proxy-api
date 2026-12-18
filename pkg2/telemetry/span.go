@@ -10,9 +10,12 @@ import (
 
 // StartSpan starts a span of this service's tracer, for a heavy function: one
 // that calls the network (Vmedis, the DB, Redis) or another heavy function.
-// End it with EndSpan, deferred with a pointer to the function's named error:
+// End it with EndSpan, deferred with a pointer to the function's named error.
+// Name the span <package>.<Type>.<Method> for a method, so the type tells the
+// layer (Service, ApiHandler, Database, Client, Store...), or
+// <package>.<Function> for a function that isn't a method:
 //
-//	ctx, span := telemetry.StartSpan(ctx, "sale.DumpSales", attribute.String("from", from))
+//	ctx, span := telemetry.StartSpan(ctx, "sale.Service.StartSalesDump", telemetry.DateRange(from, until)...)
 //	defer telemetry.EndSpan(span, &err)
 func StartSpan(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
 	return Tracer().Start(ctx, name, trace.WithAttributes(attrs...))

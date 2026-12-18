@@ -22,7 +22,7 @@ type SalesStatistics struct {
 // It calls the endpoint the "Lap Penjualan Obat" v2 report page
 // (/apt-lap-penjualanobat-batch-v2) gets its totals from.
 func (c *Client) GetSalesStatistics(ctx context.Context, from, to time.Time) (_ SalesStatistics, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.GetSalesStatistics", telemetry.DateRange(from.Format(time.DateOnly), to.Format(time.DateOnly))...)
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.GetSalesStatistics", telemetry.DateRange(from.Format(time.DateOnly), to.Format(time.DateOnly))...)
 	defer telemetry.EndSpan(span, &err)
 
 	var res struct {

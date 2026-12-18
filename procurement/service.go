@@ -51,7 +51,7 @@ func (s *Service) WithLastDumps(lastDumps *dumpstatus.Store) *Service {
 // ProcurementsDumpStatus until it isn't running (see
 // dumpstatus.Store.StartRun).
 func (s *Service) StartProcurementsDump(ctx context.Context, from time.Time, until time.Time) (_ dumpstatus.RunStatus, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "procurement.StartProcurementsDump", telemetry.DateRange(from.Format(time.DateOnly), until.Format(time.DateOnly))...)
+	ctx, span := telemetry.StartSpan(ctx, "procurement.Service.StartProcurementsDump", telemetry.DateRange(from.Format(time.DateOnly), until.Format(time.DateOnly))...)
 	defer telemetry.EndSpan(span, &err)
 
 	dump := s.dumpProcurements
@@ -65,7 +65,7 @@ func (s *Service) StartProcurementsDump(ctx context.Context, from time.Time, unt
 // running run, the last finished one and when the procurements were last
 // dumped.
 func (s *Service) ProcurementsDumpStatus(ctx context.Context) (_ dumpstatus.RunStatus, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "procurement.ProcurementsDumpStatus")
+	ctx, span := telemetry.StartSpan(ctx, "procurement.Service.ProcurementsDumpStatus")
 	defer telemetry.EndSpan(span, &err)
 
 	return s.lastDumps.RunStatus(ctx, dumpstatus.Procurements)
@@ -73,7 +73,7 @@ func (s *Service) ProcurementsDumpStatus(ctx context.Context) (_ dumpstatus.RunS
 
 // StopProcurementsDump asks the running on-demand procurements dump to stop.
 func (s *Service) StopProcurementsDump(ctx context.Context) (_ dumpstatus.RunStatus, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "procurement.StopProcurementsDump")
+	ctx, span := telemetry.StartSpan(ctx, "procurement.Service.StopProcurementsDump")
 	defer telemetry.EndSpan(span, &err)
 
 	return s.lastDumps.StopRun(ctx, dumpstatus.Procurements)
@@ -106,7 +106,7 @@ func (s *Service) DumpProcurementsBetweenDatesFromVmedisToDB(
 	startDate time.Time,
 	endDate time.Time,
 ) (err error) {
-	ctx, span := telemetry.StartSpan(ctx, "procurement.DumpProcurementsBetweenDatesFromVmedisToDB", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
+	ctx, span := telemetry.StartSpan(ctx, "procurement.Service.DumpProcurementsBetweenDatesFromVmedisToDB", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
 	defer telemetry.EndSpan(span, &err)
 
 	telemetry.Printf(ctx, "Dumping procurements from %s to %s from vmedis to DB", startDate, endDate)

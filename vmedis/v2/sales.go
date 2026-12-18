@@ -65,7 +65,7 @@ const (
 // It calls the endpoints the "Lap Penjualan Obat" v2 report page
 // (/apt-lap-penjualanobat-batch-v2) gets its rows and their details from.
 func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate time.Time) (_ []Sale, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.GetAllSalesBetweenDates", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.GetAllSalesBetweenDates", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
 	defer telemetry.EndSpan(span, &err)
 
 	dates := fmt.Sprintf("%s - %s", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
@@ -130,7 +130,7 @@ func (c *Client) GetAllSalesBetweenDates(ctx context.Context, startDate, endDate
 }
 
 func (c *Client) getSalesPage(ctx context.Context, startDate, endDate time.Time, offset int) (_ []saleRow, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.getSalesPage", append(telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly)), attribute.Int("apotek.page.offset", offset), attribute.Int("apotek.page.limit", salesPageSize))...)
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.getSalesPage", append(telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly)), attribute.Int("apotek.page.offset", offset), attribute.Int("apotek.page.limit", salesPageSize))...)
 	defer telemetry.EndSpan(span, &err)
 
 	var rows []saleRow
@@ -144,7 +144,7 @@ func (c *Client) getSalesPage(ctx context.Context, startDate, endDate time.Time,
 }
 
 func (c *Client) getSaleUnits(ctx context.Context, saleID int) (_ []SaleUnit, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.getSaleUnits", attribute.Int("vmedis.sale_id", saleID))
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.getSaleUnits", attribute.Int("vmedis.sale_id", saleID))
 	defer telemetry.EndSpan(span, &err)
 
 	var rows []saleUnitRow
@@ -170,7 +170,7 @@ func (c *Client) getSaleUnits(ctx context.Context, saleID int) (_ []SaleUnit, er
 // getSalesmen returns the names of the users who can be a sale's salesman,
 // by their user id.
 func (c *Client) getSalesmen(ctx context.Context) (_ map[string]string, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.getSalesmen")
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.getSalesmen")
 	defer telemetry.EndSpan(span, &err)
 
 	var rows []struct {

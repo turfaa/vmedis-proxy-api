@@ -34,7 +34,7 @@ func NewStore(redisClient redis.UniversalClient) *Store {
 
 // MarkSuccess records that the dump succeeded at the given time.
 func (s *Store) MarkSuccess(ctx context.Context, dump Dump, at time.Time) (err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.MarkSuccess", dumpAttr(dump))
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.MarkSuccess", dumpAttr(dump))
 	defer telemetry.EndSpan(span, &err)
 
 	if err := s.redis.Set(ctx, key(dump), at.Format(time.RFC3339), 0).Err(); err != nil {
@@ -47,7 +47,7 @@ func (s *Store) MarkSuccess(ctx context.Context, dump Dump, at time.Time) (err e
 // LastSuccess returns when the dump last succeeded. ok is false when it has
 // never been recorded.
 func (s *Store) LastSuccess(ctx context.Context, dump Dump) (at time.Time, ok bool, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.LastSuccess", dumpAttr(dump))
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.LastSuccess", dumpAttr(dump))
 	defer telemetry.EndSpan(span, &err)
 
 	raw, err := s.redis.Get(ctx, key(dump)).Result()
@@ -80,7 +80,7 @@ func (s *Store) Freshness(ctx context.Context, dump Dump, until time.Time, stale
 		return nil, false
 	}
 
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Freshness", dumpAttr(dump), attribute.String("apotek.dump.until", until.Format(time.DateOnly)))
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.Freshness", dumpAttr(dump), attribute.String("apotek.dump.until", until.Format(time.DateOnly)))
 	defer func() {
 		span.SetAttributes(attribute.Bool("apotek.dump.stale", stale))
 		span.End()

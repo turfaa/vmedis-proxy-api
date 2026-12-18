@@ -157,7 +157,7 @@ return 0
 //
 // A successful run over dates up to today records the dump's success.
 func (s *Store) StartRun(ctx context.Context, dump Dump, from, until time.Time, fn RunFunc) (_ RunStatus, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.StartRun", append(telemetry.DateRange(from.Format(time.DateOnly), until.Format(time.DateOnly)), dumpAttr(dump))...)
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.StartRun", append(telemetry.DateRange(from.Format(time.DateOnly), until.Format(time.DateOnly)), dumpAttr(dump))...)
 	defer telemetry.EndSpan(span, &err)
 
 	if s == nil {
@@ -227,7 +227,7 @@ func (s *Store) StartRun(ctx context.Context, dump Dump, from, until time.Time, 
 }
 
 func (s *Store) joinOrConflict(ctx context.Context, dump Dump, running Run, from, until string) (_ RunStatus, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.joinOrConflict", dumpAttr(dump), attribute.String("apotek.dump.run_id", running.ID))
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.joinOrConflict", dumpAttr(dump), attribute.String("apotek.dump.run_id", running.ID))
 	defer telemetry.EndSpan(span, &err)
 
 	status, err := s.RunStatus(ctx, dump)
@@ -242,7 +242,7 @@ func (s *Store) joinOrConflict(ctx context.Context, dump Dump, running Run, from
 }
 
 func (s *Store) isFresh(ctx context.Context, dump Dump, from, until string) (fresh bool, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.isFresh", append(telemetry.DateRange(from, until), dumpAttr(dump))...)
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.isFresh", append(telemetry.DateRange(from, until), dumpAttr(dump))...)
 	defer func() {
 		span.SetAttributes(attribute.Bool("apotek.dump.fresh", fresh))
 		telemetry.EndSpan(span, &err)
@@ -270,7 +270,7 @@ func (s *Store) isFresh(ctx context.Context, dump Dump, from, until string) (fre
 // none runs does nothing. The run stops within runHeartbeat, or as soon as
 // its dump notices that its context is done.
 func (s *Store) StopRun(ctx context.Context, dump Dump) (_ RunStatus, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.StopRun", dumpAttr(dump))
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.StopRun", dumpAttr(dump))
 	defer telemetry.EndSpan(span, &err)
 
 	if s == nil {
@@ -293,7 +293,7 @@ func (s *Store) StopRun(ctx context.Context, dump Dump) (_ RunStatus, err error)
 // RunStatus reports the running run, if any, the last finished one and when
 // the dump last succeeded.
 func (s *Store) RunStatus(ctx context.Context, dump Dump) (status RunStatus, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.RunStatus", dumpAttr(dump))
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.RunStatus", dumpAttr(dump))
 	defer func() {
 		span.SetAttributes(attribute.Bool("apotek.dump.running", status.Running), attribute.Bool("apotek.dump.stop_requested", status.StopRequested))
 		telemetry.EndSpan(span, &err)
@@ -347,7 +347,7 @@ func (s *Store) RunStatus(ctx context.Context, dump Dump) (status RunStatus, err
 
 // LastRun returns the last finished on-demand run of the dump.
 func (s *Store) LastRun(ctx context.Context, dump Dump) (_ RunResult, _ bool, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.LastRun", dumpAttr(dump))
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.LastRun", dumpAttr(dump))
 	defer telemetry.EndSpan(span, &err)
 
 	raw, err := s.redis.Get(ctx, lastRunKey(dump)).Result()
@@ -366,7 +366,7 @@ func (s *Store) LastRun(ctx context.Context, dump Dump) (_ RunResult, _ bool, er
 }
 
 func (s *Store) running(ctx context.Context, dump Dump) (_ Run, ok bool, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.running", dumpAttr(dump))
+	ctx, span := telemetry.StartSpan(ctx, "dumpstatus.Store.running", dumpAttr(dump))
 	defer func() {
 		span.SetAttributes(attribute.Bool("apotek.dump.running", ok))
 		telemetry.EndSpan(span, &err)
@@ -389,7 +389,7 @@ func (s *Store) running(ctx context.Context, dump Dump) (_ Run, ok bool, err err
 
 func (s *Store) run(ctx context.Context, dump Dump, run Run, token string, from, until time.Time, timeout time.Duration, fn RunFunc) {
 	// A new trace linked to the request's: the run outlives the request.
-	ctx, span := telemetry.Tracer().Start(context.WithoutCancel(ctx), "dumpstatus.run",
+	ctx, span := telemetry.Tracer().Start(context.WithoutCancel(ctx), "dumpstatus.Store.run",
 		trace.WithNewRoot(),
 		trace.WithLinks(trace.LinkFromContext(ctx)),
 		trace.WithAttributes(append(telemetry.DateRange(run.From, run.Until),

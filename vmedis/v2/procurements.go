@@ -74,7 +74,7 @@ const (
 // It calls the endpoints the "Lap Pembelian Obat" v2 report page
 // (/apt-lap-pembelian-obat-v2) gets its rows and their details from.
 func (c *Client) GetAllProcurementsBetweenDates(ctx context.Context, startDate, endDate time.Time) (_ []Procurement, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.GetAllProcurementsBetweenDates", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.GetAllProcurementsBetweenDates", telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))...)
 	defer telemetry.EndSpan(span, &err)
 
 	dates := fmt.Sprintf("%s - %s", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly))
@@ -132,7 +132,7 @@ func (c *Client) GetAllProcurementsBetweenDates(ctx context.Context, startDate, 
 }
 
 func (c *Client) getProcurementsPage(ctx context.Context, startDate, endDate time.Time, offset int) (_ []procurementRow, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.getProcurementsPage", append(telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly)), attribute.Int("apotek.page.offset", offset), attribute.Int("apotek.page.limit", procurementsPageSize))...)
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.getProcurementsPage", append(telemetry.DateRange(startDate.Format(time.DateOnly), endDate.Format(time.DateOnly)), attribute.Int("apotek.page.offset", offset), attribute.Int("apotek.page.limit", procurementsPageSize))...)
 	defer telemetry.EndSpan(span, &err)
 
 	var res struct {
@@ -149,7 +149,7 @@ func (c *Client) getProcurementsPage(ctx context.Context, startDate, endDate tim
 }
 
 func (c *Client) getProcurementUnits(ctx context.Context, procurementID int) (_ []ProcurementUnit, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.getProcurementUnits", attribute.Int("vmedis.procurement_id", procurementID))
+	ctx, span := telemetry.StartSpan(ctx, "vmedisv2.Client.getProcurementUnits", attribute.Int("vmedis.procurement_id", procurementID))
 	defer telemetry.EndSpan(span, &err)
 
 	var res struct {
