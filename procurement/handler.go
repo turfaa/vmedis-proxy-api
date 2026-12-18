@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -20,34 +21,46 @@ type ApiHandler struct {
 	lastDumps *dumpstatus.Store
 }
 
+// DumpProcurements starts an on-demand dump of the procurements between the
+// `from` and `until` query dates, or the body's startDate and endDate (the
+// last 14 days when neither is given; see Service.StartProcurementsDump):
+// 202 while it runs, which the caller polls with GET /procurements/dump, 200
+// when none was needed, 409 while a dump over other dates runs.
 func (h *ApiHandler) DumpProcurements(c *gin.Context) {
 	var request DumpProcurementsRequest
 	if err := c.ShouldBindJSON(&request); err != nil && !errors.Is(err, io.EOF) {
-		c.JSON(400, gin.H{
-			"error": fmt.Sprintf("invalid request: %s", err),
-		})
+		gin2.RespondError(c, http.StatusBadRequest, fmt.Errorf("invalid request: %w", err))
 		return
+	}
+	if from := c.Query("from"); from != "" {
+		request.StartDate = from
+		request.EndDate = c.Query("until")
+		if request.EndDate == "" {
+			request.EndDate = time.Now().Format(time.DateOnly)
+		}
 	}
 
 	startDate, endDate, err := request.ExtractDates()
 	if err != nil {
-		c.JSON(400, gin.H{
-			"error": fmt.Sprintf("invalid request, failed to extract dates: %s", err),
-		})
+		gin2.RespondError(c, http.StatusBadRequest, fmt.Errorf("invalid request, failed to extract dates: %w", err))
 		return
 	}
 
-	// The dump outlives the request: keep its trace, not its cancellation.
-	ctx := context.WithoutCancel(c.Request.Context())
-	go func() {
-		if err := h.service.DumpProcurementsBetweenDatesFromVmedisToDB(ctx, startDate, endDate); err != nil {
-			telemetry.Printf(ctx, "Failed to dump procurements from vmedis to DB: %s", err)
-		}
-	}()
+	status, err := h.service.StartProcurementsDump(c.Request.Context(), startDate, endDate)
+	dumpstatus.RespondRun(c, status, err)
+}
 
-	c.JSON(200, gin.H{
-		"message": "dumping procurements from vmedis to DB",
-	})
+// GetProcurementsDump reports the state of the on-demand procurements dump.
+func (h *ApiHandler) GetProcurementsDump(c *gin.Context) {
+	status, err := h.service.ProcurementsDumpStatus(c.Request.Context())
+	dumpstatus.RespondRun(c, status, err)
+}
+
+// StopProcurementsDump asks the running on-demand procurements dump to stop:
+// 202 until it has, which the caller polls with GET /procurements/dump.
+func (h *ApiHandler) StopProcurementsDump(c *gin.Context) {
+	status, err := h.service.StopProcurementsDump(c.Request.Context())
+	dumpstatus.RespondRun(c, status, err)
 }
 
 func (h *ApiHandler) GetRecommendations(c *gin.Context) {

@@ -123,10 +123,12 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				saleLines.GET("/units/lookup", s.saleHandler.LookupSaleLines)
 				saleLines.GET("/accounts", s.saleHandler.GetSalesAccounts)
 
-				// On-demand dump of today's sales, so staff don't wait
-				// for the scheduled dump to find a sale just made.
-				saleLines.GET("/dump", s.saleHandler.GetTodaySalesDump)
-				saleLines.POST("/dump", s.saleHandler.DumpTodaySales)
+				// On-demand dump of the sales of some dates (today by
+				// default), so staff don't wait for the scheduled dump to
+				// find a sale just made. DELETE stops it.
+				saleLines.GET("/dump", s.saleHandler.GetSalesDump)
+				saleLines.POST("/dump", s.saleHandler.DumpSales)
+				saleLines.DELETE("/dump", s.saleHandler.StopSalesDump)
 			}
 		}
 
@@ -147,9 +149,21 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				s.procurementHandler.GetInvoiceCalculators,
 			)
 
+			// On-demand dump of the procurements of some dates. DELETE
+			// stops it.
+			procurementsHandlers.GET(
+				"/dump",
+				s.procurementHandler.GetProcurementsDump,
+			)
+
 			procurementsHandlers.POST(
 				"/dump",
 				s.procurementHandler.DumpProcurements,
+			)
+
+			procurementsHandlers.DELETE(
+				"/dump",
+				s.procurementHandler.StopProcurementsDump,
 			)
 
 			procurementsHandlers.GET(

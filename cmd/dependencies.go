@@ -299,7 +299,7 @@ func getProcurementService() *procurement.Service {
 		getVmedisV2Client(),
 		getDrugRefreshQueue(),
 		getDrugDatabase(),
-	)
+	).WithLastDumps(getDumpStatusStore())
 
 	if !procurementService.CompareAndSwap(nil, newService) {
 		return procurementService.Load()

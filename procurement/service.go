@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/drug"
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
@@ -27,6 +28,45 @@ type Service struct {
 	vmedisV2        *vmedisv2.Client
 	drugQueue       DrugRefreshQueue
 	drugUnitsGetter DrugUnitsGetter
+	// lastDumps records the dumps' last successes and on-demand runs, for
+	// the on-demand procurements dump. Nil when not configured.
+	lastDumps *dumpstatus.Store
+	// dumpProcurements replaces DumpProcurementsBetweenDatesFromVmedisToDB
+	// in the on-demand dump, in tests.
+	dumpProcurements dumpstatus.RunFunc
+}
+
+// WithLastDumps gives the service the store of the dumps' last successes and
+// on-demand runs, which the on-demand procurements dump needs.
+func (s *Service) WithLastDumps(lastDumps *dumpstatus.Store) *Service {
+	s.lastDumps = lastDumps
+	return s
+}
+
+// StartProcurementsDump dumps the procurements from from to until (dates)
+// from Vmedis in the background. Only one run goes at a time: a call while a
+// run covering these dates goes on joins it, and one while a run over other
+// dates goes on fails with dumpstatus.ErrRunConflict. The caller polls
+// ProcurementsDumpStatus until it isn't running (see
+// dumpstatus.Store.StartRun).
+func (s *Service) StartProcurementsDump(ctx context.Context, from time.Time, until time.Time) (dumpstatus.RunStatus, error) {
+	dump := s.dumpProcurements
+	if dump == nil {
+		dump = s.DumpProcurementsBetweenDatesFromVmedisToDB
+	}
+	return s.lastDumps.StartRun(ctx, dumpstatus.Procurements, from, until, dump)
+}
+
+// ProcurementsDumpStatus reports the on-demand procurements dump: the
+// running run, the last finished one and when the procurements were last
+// dumped.
+func (s *Service) ProcurementsDumpStatus(ctx context.Context) (dumpstatus.RunStatus, error) {
+	return s.lastDumps.RunStatus(ctx, dumpstatus.Procurements)
+}
+
+// StopProcurementsDump asks the running on-demand procurements dump to stop.
+func (s *Service) StopProcurementsDump(ctx context.Context) (dumpstatus.RunStatus, error) {
+	return s.lastDumps.StopRun(ctx, dumpstatus.Procurements)
 }
 
 func (s *Service) GetAggregatedProcurementsBetweenTime(ctx context.Context, from time.Time, to time.Time) ([]AggregatedProcurement, error) {
