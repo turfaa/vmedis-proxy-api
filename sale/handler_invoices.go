@@ -22,9 +22,13 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
 
-// cashPayment is the payment type of cash sales; every other type is
-// non-cash (QRIS, debit, online platforms, ...).
-const cashPayment = "TUNAI"
+// The payment types the summary tells apart. Every type but cash is non-cash.
+// Vmedis records EDC (QRIS, debit) and bank transfer sales alike as KARTU.
+const (
+	cashPayment   = "TUNAI"
+	cardPayment   = "KARTU"
+	creditPayment = "KREDIT"
+)
 
 // salesStaleAfter is how old the last sales dump may be before a list that
 // covers today is flagged as possibly incomplete. The dump runs every 15
@@ -120,10 +124,28 @@ func (h *ApiHandler) GetInvoice(c *gin.Context) {
 }
 
 type invoiceTotals struct {
-	count     int64
-	total     float64
-	cashCount int64
-	cash      float64
+	count int64
+	total float64
+
+	cash   paymentTotal
+	card   paymentTotal
+	credit paymentTotal
+	// otherNonCash is every other payment type, e.g. PLATFORM ONLINE.
+	otherNonCash paymentTotal
+}
+
+// paymentTotal is the number and total of the sales of some payment types.
+type paymentTotal struct {
+	count int64
+	total float64
+}
+
+func (t paymentTotal) stat(label string) cui.Stat {
+	return cui.Stat{
+		Label: label,
+		Value: money.FormatRupiah(t.total),
+		Sub:   formatInvoiceCount(t.count),
+	}
 }
 
 func sumPaymentSummaries(summaries []PaymentSummary) invoiceTotals {
@@ -132,22 +154,37 @@ func sumPaymentSummaries(summaries []PaymentSummary) invoiceTotals {
 		totals.count += s.InvoiceCount
 		totals.total += s.Total
 
-		if strings.EqualFold(s.Payment, cashPayment) {
-			totals.cashCount += s.InvoiceCount
-			totals.cash += s.Total
+		payment := &totals.otherNonCash
+		switch strings.ToUpper(s.Payment) {
+		case cashPayment:
+			payment = &totals.cash
+		case cardPayment:
+			payment = &totals.card
+		case creditPayment:
+			payment = &totals.credit
 		}
+
+		payment.count += s.InvoiceCount
+		payment.total += s.Total
 	}
 
 	return totals
 }
 
+// invoiceSummaryStats returns the summary cards. The ones after Non-tunai break
+// it down and add up to it.
 func invoiceSummaryStats(totals invoiceTotals) []cui.Stat {
 	average := 0.0
 	if totals.count > 0 {
 		average = totals.total / float64(totals.count)
 	}
 
-	return []cui.Stat{
+	nonCash := paymentTotal{
+		count: totals.count - totals.cash.count,
+		total: totals.total - totals.cash.total,
+	}
+
+	stats := []cui.Stat{
 		{
 			Label: "Total Penjualan",
 			Value: money.FormatRupiah(totals.total),
@@ -158,17 +195,17 @@ func invoiceSummaryStats(totals invoiceTotals) []cui.Stat {
 			Value: strconv.FormatInt(totals.count, 10),
 			Sub:   "rata-rata " + money.FormatRupiah(math.Round(average)) + " / faktur",
 		},
-		{
-			Label: "Tunai",
-			Value: money.FormatRupiah(totals.cash),
-			Sub:   formatInvoiceCount(totals.cashCount),
-		},
-		{
-			Label: "Non-tunai (QRIS, Debit, dll.)",
-			Value: money.FormatRupiah(totals.total - totals.cash),
-			Sub:   formatInvoiceCount(totals.count - totals.cashCount),
-		},
+		totals.cash.stat("Tunai"),
+		nonCash.stat("Non-tunai"),
+		totals.card.stat("Kartu (EDC + transfer)"),
+		totals.credit.stat("Kredit"),
 	}
+
+	if totals.otherNonCash.count > 0 {
+		stats = append(stats, totals.otherNonCash.stat("Non-tunai lainnya"))
+	}
+
+	return stats
 }
 
 func invoiceRowsTable(rows []InvoiceRow, totals invoiceTotals) cui.Table {

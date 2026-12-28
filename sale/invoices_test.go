@@ -133,7 +133,10 @@ func TestGetSaleInvoices(t *testing.T) {
 		{Label: "Total Penjualan", Value: "Rp 205.000", Sub: "4 faktur"},
 		{Label: "Banyak Faktur", Value: "4", Sub: "rata-rata Rp 51.250 / faktur"},
 		{Label: "Tunai", Value: "Rp 70.000", Sub: "2 faktur"},
-		{Label: "Non-tunai (QRIS, Debit, dll.)", Value: "Rp 135.000", Sub: "2 faktur"},
+		{Label: "Non-tunai", Value: "Rp 135.000", Sub: "2 faktur"},
+		{Label: "Kartu (EDC + transfer)", Value: "Rp 0", Sub: "0 faktur"},
+		{Label: "Kredit", Value: "Rp 0", Sub: "0 faktur"},
+		{Label: "Non-tunai lainnya", Value: "Rp 135.000", Sub: "2 faktur"},
 	})
 
 	if list.Pagination != (cui.Pagination{Page: 1, PageSize: 50, Total: 4}) {
@@ -150,6 +153,32 @@ func TestGetSaleInvoices(t *testing.T) {
 	if got := filters["shift"]; len(got) != 2 || got[0] != (cui.Option{Value: "20261209-PAGI-andi", Label: "PAGI · andi · 09 Des 2026"}) {
 		t.Errorf("shift options: got %+v", got)
 	}
+}
+
+// TestGetSaleInvoicesNonCashBreakdown checks that the non-cash total is split
+// into card and credit sales, without a card for other types when there are
+// none, and that the split follows the filters.
+func TestGetSaleInvoicesNonCashBreakdown(t *testing.T) {
+	router, _ := setupInvoiceRouter(t, []models.Sale{
+		invoiceSale("PJ1", "2026-12-09 07:10", "TUNAI", "", "andi", "", "", "", 20_000),
+		invoiceSale("PJ2", "2026-12-09 08:30", "KARTU", "", "andi", "", "", "", 35_000),
+		invoiceSale("PJ3", "2026-12-09 15:00", "KARTU", "", "citra", "", "", "", 50_000),
+		invoiceSale("PJ4", "2026-12-09 16:45", "KREDIT", "", "citra", "", "", "", 100_000),
+	}, auth.RoleAdmin)
+
+	assertStats(t, getInvoiceList(t, router, "").Summary[2:], []cui.Stat{
+		{Label: "Tunai", Value: "Rp 20.000", Sub: "1 faktur"},
+		{Label: "Non-tunai", Value: "Rp 185.000", Sub: "3 faktur"},
+		{Label: "Kartu (EDC + transfer)", Value: "Rp 85.000", Sub: "2 faktur"},
+		{Label: "Kredit", Value: "Rp 100.000", Sub: "1 faktur"},
+	})
+
+	assertStats(t, getInvoiceList(t, router, "&cashier=andi").Summary[2:], []cui.Stat{
+		{Label: "Tunai", Value: "Rp 20.000", Sub: "1 faktur"},
+		{Label: "Non-tunai", Value: "Rp 35.000", Sub: "1 faktur"},
+		{Label: "Kartu (EDC + transfer)", Value: "Rp 35.000", Sub: "1 faktur"},
+		{Label: "Kredit", Value: "Rp 0", Sub: "0 faktur"},
+	})
 }
 
 // TestGetSaleInvoicesFilters checks that each filter and the search narrow

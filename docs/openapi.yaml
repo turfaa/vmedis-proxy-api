@@ -1621,9 +1621,10 @@ paths:
       description: |
         Lists the sale invoices sold in the given time range (whole days,
         defaults to today), newest first, one page at a time. The summary
-        (Total Penjualan, Banyak Faktur, Tunai, Non-tunai), the table footer
-        and the pagination total cover every matching invoice, not only the
-        page. Filter options are the distinct values of the whole range.
+        (Total Penjualan, Banyak Faktur, Tunai, Non-tunai, then Non-tunai
+        split into Kartu (EDC + transfer), Kredit and, only when there are
+        any, Non-tunai lainnya), the table footer and the pagination total
+        cover every matching invoice, not only the page. Filter options are the distinct values of the whole range.
         `q` matches the invoice number, patient or doctor (partial,
         case-insensitive), or the name (partial) or code (exact) of a drug in
         the invoice. `stale` is true when the range includes today and the
