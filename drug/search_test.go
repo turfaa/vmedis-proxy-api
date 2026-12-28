@@ -120,7 +120,7 @@ func TestGetDrugsSearch(t *testing.T) {
 			// Two units without a parent: Tablet (order 0) is the smallest,
 			// so the stock in Botol is unconvertible.
 			{code: "TWO01", name: "Obat Dua Akar", updated: now, minimum: models.Stock{Unit: "Tablet", Quantity: 10},
-				units: []models.DrugUnit{{Unit: "Tablet", UnitOrder: 0}, {Unit: "Botol", UnitOrder: 1}},
+				units:  []models.DrugUnit{{Unit: "Tablet", UnitOrder: 0}, {Unit: "Botol", UnitOrder: 1}},
 				stocks: []models.Stock{{Unit: "Botol", Quantity: 5}, {Unit: "Tablet", Quantity: 50}}},
 			// Updated 10 days ago, outside the window the 1000 fillers set.
 			{code: "PCT99", name: "Paracetamol Lama", updated: now.Add(-10 * 24 * time.Hour)},
