@@ -37,11 +37,26 @@ func (c *Cache) GetDrugs(ctx context.Context) ([]Drug, error) {
 }
 
 func (c *Cache) SetDrugs(ctx context.Context, drugs []Drug, ttl time.Duration) error {
-	bytes, err := msgpack.Marshal(drugs)
+	bytes, err := MarshalDrugs(drugs)
 	if err != nil {
-		return fmt.Errorf("failed to marshal drugs: %w", err)
+		return err
 	}
 
+	return c.SetMarshaledDrugs(ctx, bytes, ttl)
+}
+
+// MarshalDrugs encodes drugs for SetMarshaledDrugs.
+func MarshalDrugs(drugs []Drug) ([]byte, error) {
+	bytes, err := msgpack.Marshal(drugs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal drugs: %w", err)
+	}
+
+	return bytes, nil
+}
+
+// SetMarshaledDrugs caches drugs encoded by MarshalDrugs.
+func (c *Cache) SetMarshaledDrugs(ctx context.Context, bytes []byte, ttl time.Duration) error {
 	if err := c.redis.Set(ctx, drugsKey, bytes, ttl).Err(); err != nil {
 		return fmt.Errorf("failed to set %s in redis: %w", drugsKey, err)
 	}

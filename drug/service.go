@@ -59,10 +59,18 @@ func (s *Service) GetDrugs(ctx context.Context) ([]Drug, error) {
 		return nil, fmt.Errorf("get drugs from DB: %w", err)
 	}
 
+	// Encoded before returning: callers change the drugs (the handler filters
+	// their units), which a background encode would race with.
+	cached, err := MarshalDrugs(drugs)
+	if err != nil {
+		telemetry.Printf(ctx, "Error setting drugs to cache: %s", err)
+		return drugs, nil
+	}
+
 	// The goroutine outlives the call: keep its trace, not its cancellation.
 	cacheCtx := context.WithoutCancel(ctx)
 	go func() {
-		if err := s.cache.SetDrugs(cacheCtx, drugs, time.Minute); err != nil {
+		if err := s.cache.SetMarshaledDrugs(cacheCtx, cached, time.Minute); err != nil {
 			telemetry.Printf(cacheCtx, "Error setting drugs to cache: %s", err)
 		}
 	}()
