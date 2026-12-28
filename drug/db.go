@@ -88,6 +88,8 @@ func (d *Database) getDrugsUpdatedAfterWithAdditionalQuery(
 }
 
 // GetDrugCodesAlreadyStockOpnamedBetweenTimes returns the vmedis code of the drugs already stock opnamed between the given times.
+// Each code is returned once: a drug has one stock opname per batch and count, and with all of them the callers' queries
+// would pass Postgres' limit of 65,535 parameters.
 func (d *Database) GetDrugCodesAlreadyStockOpnamedBetweenTimes(
 	ctx context.Context,
 	startTime time.Time,
@@ -95,6 +97,7 @@ func (d *Database) GetDrugCodesAlreadyStockOpnamedBetweenTimes(
 ) ([]string, error) {
 	query := d.dbCtx(ctx).
 		Model(&models.StockOpname{}).
+		Distinct().
 		Where("date BETWEEN ? AND ?", startTime, endTime)
 
 	var drugCodes []string

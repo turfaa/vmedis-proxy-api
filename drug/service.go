@@ -100,7 +100,7 @@ func (s *Service) GetDrugsToStockOpname(ctx context.Context, startTime time.Time
 		0,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("get drugs except %v from DB: %w", alreadyStockOpnamedDrugCodes, err)
+		return nil, fmt.Errorf("get drugs except %d already stock opnamed from DB: %w", len(alreadyStockOpnamedDrugCodes), err)
 	}
 
 	return drugs, nil
