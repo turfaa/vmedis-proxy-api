@@ -197,13 +197,20 @@ paths:
             minimum: 1
             maximum: 200
             default: 50
+        - name: offset
+          in: query
+          description: How many matching lines to skip.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
       responses:
         '200':
-          description: The matching sale lines.
+          description: The matching sale lines, and how many match in all.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SaleLinesResponse'
+                $ref: '#/components/schemas/SaleLinesSearchResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -3133,6 +3140,18 @@ components:
           items:
             $ref: '#/components/schemas/SaleLine'
 
+    SaleLinesSearchResponse:
+      type: object
+      required: [lines, total]
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleLine'
+        total:
+          type: integer
+          description: How many lines match, on every page.
+
     SalesAccounts:
       type: object
       required: [salesmen, cashiers]
@@ -3301,6 +3320,7 @@ components:
         status:
           type: string
           enum: [active, inactive]
+          description: Active when Vmedis' jrlaktif is 1 or 3; Vmedis labels both "Aktif".
 
     JournalSearchResponse:
       type: object

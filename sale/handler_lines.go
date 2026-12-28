@@ -50,9 +50,16 @@ type SaleLine struct {
 	Total         float64   `json:"total"`
 }
 
-// SaleLinesResponse is the response of the sale line search and lookup.
+// SaleLinesResponse is the response of the sale line lookup.
 type SaleLinesResponse struct {
 	Lines []SaleLine `json:"lines"`
+}
+
+// SaleLinesSearchResponse is the response of the sale line search: some of
+// the lines that match, and how many match in all.
+type SaleLinesSearchResponse struct {
+	Lines []SaleLine `json:"lines"`
+	Total int64      `json:"total"`
 }
 
 func toSaleLines(rows []saleLineRow) []SaleLine {
@@ -89,6 +96,15 @@ func (h *ApiHandler) SearchSaleLines(c *gin.Context) {
 		}
 	}
 
+	offset := 0
+	if raw := c.Query("offset"); raw != "" {
+		offset, err = strconv.Atoi(raw)
+		if err != nil || offset < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request: offset must be 0 or more"})
+			return
+		}
+	}
+
 	discountedOnly := false
 	if raw := c.Query("discounted"); raw != "" {
 		discountedOnly, err = strconv.ParseBool(raw)
@@ -98,19 +114,20 @@ func (h *ApiHandler) SearchSaleLines(c *gin.Context) {
 		}
 	}
 
-	rows, err := h.service.db.SearchSaleLines(c.Request.Context(), SaleLineFilter{
+	rows, total, err := h.service.db.SearchSaleLines(c.Request.Context(), SaleLineFilter{
 		From:           from,
 		Until:          until,
 		Search:         strings.TrimSpace(c.Query("q")),
 		DiscountedOnly: discountedOnly,
 		Limit:          limit,
+		Offset:         offset,
 	})
 	if err != nil {
 		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to search sale lines: %w", err))
 		return
 	}
 
-	c.JSON(http.StatusOK, SaleLinesResponse{Lines: toSaleLines(rows)})
+	c.JSON(http.StatusOK, SaleLinesSearchResponse{Lines: toSaleLines(rows), Total: total})
 }
 
 // LookupSaleLines returns the sale lines named by the repeated `line` query

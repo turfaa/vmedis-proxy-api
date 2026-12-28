@@ -1,7 +1,9 @@
 package sale_test
 
 import (
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -35,6 +37,13 @@ func saleLineFixtures() []models.Sale {
 func setupSaleLineRouter(t *testing.T, role auth.Role) *gin.Engine {
 	t.Helper()
 
+	_, router := setupSaleLineRouterDB(t, role)
+	return router
+}
+
+func setupSaleLineRouterDB(t *testing.T, role auth.Role) (*gorm.DB, *gin.Engine) {
+	t.Helper()
+
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open database: %s", err)
@@ -59,7 +68,7 @@ func setupSaleLineRouter(t *testing.T, role auth.Role) *gin.Engine {
 	lines.GET("/units/lookup", handler.LookupSaleLines)
 	lines.GET("/accounts", handler.GetSalesAccounts)
 
-	return router
+	return db, router
 }
 
 func searchLines(t *testing.T, router *gin.Engine, query string) []sale.SaleLine {
@@ -105,6 +114,40 @@ func TestSearchSaleLines(t *testing.T) {
 	assertStrings(t, "limited lines", lineKeys(limited), []string{"PJ11/1"})
 }
 
+// More lines than one search returns: total counts them all, and offset
+// reaches the rest.
+func TestSearchSaleLinesPastTheLimit(t *testing.T) {
+	db, router := setupSaleLineRouterDB(t, auth.RoleStaff)
+
+	const n = 230
+	units := make([]models.SaleUnit, n)
+	for i := range units {
+		units[i] = models.SaleUnit{InvoiceNumber: "PJ99", IDInSale: i + 1, DrugCode: "X", DrugName: "Drug X", Amount: 1, Unit: "Tablet", UnitPrice: 1_000, Discount: 100, Total: 900}
+	}
+	many := models.Sale{VmedisID: 99, InvoiceNumber: "PJ99", SoldAt: time.Date(2026, 10, 10, 9, 0, 0, 0, time.Local), SaleUnits: units}
+	if err := db.Create(&many).Error; err != nil {
+		t.Fatalf("seed sale: %s", err)
+	}
+
+	seen := map[int]bool{}
+	for _, page := range []struct{ query, want string }{{"limit=200", "200"}, {"limit=200&offset=200", "30"}, {"limit=200&offset=400", "0"}} {
+		code, body := do(router, "GET", "/sales/units?from=2026-10-01&until=2026-10-31&discounted=true&"+page.query)
+		if code != 200 {
+			t.Fatalf("%s: got code %d, body %s", page.query, code, body)
+		}
+		res := unmarshal[sale.SaleLinesSearchResponse](t, body)
+		if res.Total != n || strconv.Itoa(len(res.Lines)) != page.want {
+			t.Errorf("%s: got %d lines, total %d, want %s, total %d", page.query, len(res.Lines), res.Total, page.want, n)
+		}
+		for _, l := range res.Lines {
+			seen[l.IDInSale] = true
+		}
+	}
+	if len(seen) != n {
+		t.Errorf("paging gave %d different lines, want %d", len(seen), n)
+	}
+}
+
 func TestSearchSaleLinesRejectsBadRequests(t *testing.T) {
 	router := setupSaleLineRouter(t, auth.RoleAdmin)
 
@@ -113,6 +156,7 @@ func TestSearchSaleLinesRejectsBadRequests(t *testing.T) {
 		"from=2026-12-10&until=2026-12-01",
 		"from=2026-12-01&until=2026-12-31&limit=0",
 		"from=2026-12-01&until=2026-12-31&limit=201",
+		"from=2026-12-01&until=2026-12-31&offset=-1",
 		"from=2026-12-01&until=2026-12-31&discounted=maybe",
 	} {
 		if code, body := do(router, "GET", "/sales/units?"+query); code != 400 {

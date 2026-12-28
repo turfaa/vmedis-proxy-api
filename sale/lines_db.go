@@ -23,7 +23,9 @@ type SaleLineFilter struct {
 	// DiscountedOnly keeps only the lines with a discount above zero.
 	DiscountedOnly bool
 
-	Limit int
+	// Limit is the most lines to return, after skipping Offset of them.
+	Limit  int
+	Offset int
 }
 
 // SaleLineKey identifies one line of a sale.
@@ -76,8 +78,8 @@ func (d *Database) saleLines(ctx context.Context) *gorm.DB {
 }
 
 // SearchSaleLines returns the sale lines that match the filter, most recent
-// sale first, at most filter.Limit of them.
-func (d *Database) SearchSaleLines(ctx context.Context, filter SaleLineFilter) ([]saleLineRow, error) {
+// sale first, at most filter.Limit of them, and how many match in all.
+func (d *Database) SearchSaleLines(ctx context.Context, filter SaleLineFilter) ([]saleLineRow, int64, error) {
 	query := d.saleLines(ctx).Where("sales.sold_at BETWEEN ? AND ?", filter.From, filter.Until)
 
 	if filter.Search != "" {
@@ -92,16 +94,24 @@ func (d *Database) SearchSaleLines(ctx context.Context, filter SaleLineFilter) (
 		query = query.Where("sale_units.discount > 0")
 	}
 
+	query = query.Session(&gorm.Session{})
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("count sale lines in DB: %w", err)
+	}
+
 	var rows []saleLineRow
 	if err := query.
 		Order("sales.sold_at DESC, sale_units.invoice_number, sale_units.id_in_sale").
 		Limit(filter.Limit).
+		Offset(filter.Offset).
 		Scan(&rows).
 		Error; err != nil {
-		return nil, fmt.Errorf("search sale lines in DB: %w", err)
+		return nil, 0, fmt.Errorf("search sale lines in DB: %w", err)
 	}
 
-	return rows, nil
+	return rows, total, nil
 }
 
 // GetSaleLines returns the sale lines with the given keys that exist, in no
