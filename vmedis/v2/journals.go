@@ -297,7 +297,7 @@ func (c *Client) ListJournalEntries(ctx context.Context, search JournalSearch, o
 			Description: row.Description,
 			Amount:      float64(row.Amount),
 			Username:    strings.TrimSpace(row.Username),
-			Active:      row.Active == 1,
+			Active:      journalActive(row.Active),
 		})
 	}
 
@@ -405,7 +405,7 @@ func (c *Client) GetJournalEntry(ctx context.Context, id int) (JournalEntryDetai
 			Description: d.Description,
 			Amount:      float64(d.Amount),
 			Username:    strings.TrimSpace(d.Username),
-			Active:      d.Active == 1,
+			Active:      journalActive(d.Active),
 		},
 		DebitAccount:  parseJournalAccount(int(d.DebitID), d.DebitAccount),
 		CreditAccount: parseJournalAccount(int(d.CreditID), d.CreditAccount),
@@ -456,6 +456,12 @@ func (c *Client) DeleteJournalEntry(ctx context.Context, id int) error {
 // "31 Oct 2026". The month is always the English abbreviation.
 func formatJournalListDate(t time.Time) string {
 	return t.Format("2 Jan 2006")
+}
+
+// journalActive reads an entry's jrlaktif. Besides 1, Vmedis marks some
+// entries 3: it labels both "Aktif", and its active filter returns both.
+func journalActive(status number) bool {
+	return status == 1 || status == 3
 }
 
 // callJournal calls a jurnal/* endpoint, adding the parameters every one of

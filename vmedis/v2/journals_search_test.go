@@ -54,6 +54,28 @@ func TestListJournalEntries(t *testing.T) {
 	assertJournalRequest(t, gw, f)
 }
 
+// Vmedis has a third status value, 3, which it labels "Aktif" and returns for
+// its active filter, like 1.
+func TestListJournalEntriesStatus(t *testing.T) {
+	f := loadJournalFixture(t, "journal_list_status.json")
+	c, gw := newJournalTestClient(f)
+
+	got, err := c.ListJournalEntries(context.Background(), journalSearchFixture(), 0, 3)
+	if err != nil {
+		t.Fatalf("ListJournalEntries: %v", err)
+	}
+
+	active := make([]bool, len(got))
+	for i, e := range got {
+		active[i] = e.Active
+	}
+	if want := []bool{true, true, false}; !reflect.DeepEqual(active, want) {
+		t.Errorf("active of jrlaktif 1, 3 and 0: got %v, want %v", active, want)
+	}
+
+	assertJournalRequest(t, gw, f)
+}
+
 func TestListJournalUsers(t *testing.T) {
 	f := loadJournalFixture(t, "journal_username_options.json")
 	c, gw := newJournalTestClient(f)
