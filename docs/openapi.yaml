@@ -99,6 +99,11 @@ paths:
       responses:
         '200':
           description: HTML documentation page.
+          headers:
+            Cache-Control:
+              description: '`public, max-age=3600, must-revalidate`'
+              schema:
+                type: string
           content:
             text/html:
               schema:
@@ -115,6 +120,11 @@ paths:
       responses:
         '200':
           description: OpenAPI specification.
+          headers:
+            Cache-Control:
+              description: '`public, max-age=300, must-revalidate`'
+              schema:
+                type: string
           content:
             application/yaml:
               schema:
@@ -186,8 +196,10 @@ paths:
         name. Used by apotek-hris to record ED sales. Never cached.
         Requires the `admin` or `staff` role.
       parameters:
+        - $ref: '#/components/parameters/DateQuery'
         - $ref: '#/components/parameters/FromQuery'
         - $ref: '#/components/parameters/UntilQuery'
+        - $ref: '#/components/parameters/ToQuery'
         - name: q
           in: query
           description: Matches the invoice number or drug name (case-insensitive, partial).
@@ -318,6 +330,10 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: dumpSales
       tags: [Sales]
@@ -336,8 +352,10 @@ paths:
         were dumped less than a minute ago, nothing starts and the answer is
         200. Requires the `admin` or `staff` role.
       parameters:
+        - $ref: '#/components/parameters/DateQuery'
         - $ref: '#/components/parameters/FromQuery'
         - $ref: '#/components/parameters/UntilQuery'
+        - $ref: '#/components/parameters/ToQuery'
       responses:
         '200':
           description: The dates were dumped less than a minute ago; nothing started.
@@ -365,6 +383,10 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       operationId: stopSalesDump
       tags: [Sales]
@@ -393,6 +415,10 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /api/v1/sales/statistics:
     get:
@@ -646,6 +672,10 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: dumpProcurements
       tags: [Procurements]
@@ -691,6 +721,10 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       operationId: stopProcurementsDump
       tags: [Procurements]
@@ -713,6 +747,10 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /api/v1/procurements/purchase-orders/options:
     get:
@@ -1086,6 +1124,10 @@ paths:
             with both `filename` (ASCII) and `filename*` (UTF-8). A cancelled
             purchase order's name ends in ` - DIBATALKAN.pdf`.
           headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
             Content-Disposition:
               schema:
                 type: string
@@ -1350,7 +1392,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '502':
-          $ref: '#/components/responses/BadGateway'
+          $ref: '#/components/responses/JournalBadGateway'
     post:
       operationId: createJournalEntry
       tags: [Journal Entries]
@@ -1406,21 +1448,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
         '502':
-          description: |
-            Vmedis failed or could not be reached. `outcomeUnknown` is true
-            when Vmedis may have saved the entry anyway (e.g. the save timed
-            out): don't treat it as failed; retry with the same key, which
-            returns the entry if it exists.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [error, outcomeUnknown]
-                properties:
-                  error:
-                    type: string
-                  outcomeUnknown:
-                    type: boolean
+          $ref: '#/components/responses/JournalBadGateway'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1457,7 +1485,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '502':
-          $ref: '#/components/responses/BadGateway'
+          $ref: '#/components/responses/JournalBadGateway'
 
   /api/v1/users/login:
     post:
@@ -1927,8 +1955,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
 
   /api/v2/shifts/dump/status:
     get:
@@ -2042,6 +2068,14 @@ paths:
             Filter by resolutions. Can be repeated and/or given as a
             comma-separated list. `resolution` is accepted as an alias.
             Values are case-insensitive.
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/RejectedDrugResolution'
+        - name: resolution
+          in: query
+          description: Alias of `resolutions`; both are read.
           explode: true
           schema:
             type: array
@@ -2340,8 +2374,6 @@ paths:
           $ref: '#/components/responses/Message'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
 
   /api/v2/vmedis/tokens/refresh/status:
     get:
@@ -2373,7 +2405,17 @@ paths:
         - EmailAuth: []
       responses:
         '200':
-          $ref: '#/components/responses/Message'
+          description: How many tokens were deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, deleted]
+                properties:
+                  message:
+                    type: string
+                  deleted:
+                    type: integer
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -2421,6 +2463,11 @@ paths:
       responses:
         '200':
           description: The unpaid invoices, oldest invoice first.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -3002,6 +3049,14 @@ components:
     DebtPaymentFile:
       description: The upload file, ASCII, CRLF line endings.
       headers:
+        Cache-Control:
+          description: Always `no-store`.
+          schema:
+            type: string
+        Access-Control-Expose-Headers:
+          description: '`Content-Disposition, X-File-Id`, so a browser on another origin can read them.'
+          schema:
+            type: string
         Content-Disposition:
           description: '`attachment; filename="OCBC_BIFAST_HUTANG_<yyyymmdd>_<seq>.txt"`'
           schema:
@@ -3110,6 +3165,23 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+
+    JournalBadGateway:
+      description: |
+        Vmedis failed or could not be reached. `outcomeUnknown` is true
+        when Vmedis may have saved the entry anyway (e.g. the save timed
+        out): don't treat it as failed; retry with the same key, which
+        returns the entry if it exists. Lookups always say `false`.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, outcomeUnknown]
+            properties:
+              error:
+                type: string
+              outcomeUnknown:
+                type: boolean
 
     InternalServerError:
       description: Internal server error.
@@ -4516,6 +4588,8 @@ components:
       properties:
         header:
           type: array
+          nullable: true
+          description: The column titles; null for a table with no header row, such as a record's details.
           items:
             type: string
         rows:
