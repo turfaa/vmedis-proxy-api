@@ -432,7 +432,7 @@ func TestControlledTableKetColumn(t *testing.T) {
 func TestHandlerControlledStatuses(t *testing.T) {
 	env := newTestEnv(t)
 	seedControlledDrugs(t, env)
-	r := newTestRouter(env.service)
+	r := newTestRouter(t, env.service)
 
 	if rec := doRequest(r, http.MethodGet, "/purchase-orders/item-details?templateId=oot&codes=OOT1,OOT3", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"missingInVmedis":["activeIngredient","dosageFormStrength"]`) {
 		t.Errorf("item details: %d %s", rec.Code, rec.Body)

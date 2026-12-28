@@ -11,7 +11,9 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/rejecteddrug"
 
 	"github.com/gin-gonic/gin"
+
 	"github.com/glebarez/sqlite"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
 	"gorm.io/gorm"
 )
 
@@ -136,6 +138,7 @@ func setupRouter(t *testing.T) *gin.Engine {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	router.Use(apicontract.Middleware(t, "/api/v2"))
 
 	// Mirrors the route registration in proxy/api.go, without auth middleware.
 	rejectedDrugs := router.Group("/rejected-drugs")

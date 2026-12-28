@@ -10,7 +10,9 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+
 	"github.com/redis/go-redis/v9"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
 
 	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 )
@@ -50,6 +52,7 @@ func newDumpFixture(t *testing.T) *dumpFixture {
 	handler := NewApiHandler(service)
 
 	f.router = gin.New()
+	f.router.Use(apicontract.Middleware(t, "/api/v1"))
 	f.router.GET("/sales/dump", handler.GetSalesDump)
 	f.router.POST("/sales/dump", handler.DumpSales)
 	f.router.DELETE("/sales/dump", handler.StopSalesDump)
@@ -159,6 +162,7 @@ func TestDumpSalesRejectsBadDates(t *testing.T) {
 func TestDumpSalesWithoutStore(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	router.Use(apicontract.Middleware(t, "/api/v1"))
 	h := NewApiHandler(NewService(nil, nil, nil, nil))
 	router.POST("/sales/dump", h.DumpSales)
 

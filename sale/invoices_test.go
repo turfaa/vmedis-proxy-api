@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
 	"github.com/glebarez/sqlite"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/auth"
@@ -63,6 +65,7 @@ func setupInvoiceRouter(t *testing.T, sales []models.Sale, role auth.Role) (*gin
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	router.Use(apicontract.Middleware(t, "/api/v2"))
 	router.Use(func(c *gin.Context) { auth.SetGinContext(c, auth.User{Role: role}) })
 
 	// Mirrors the route registration in proxy/api.go, without the cache.

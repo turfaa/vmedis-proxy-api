@@ -12,6 +12,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
+
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -167,6 +169,7 @@ func TestHandlerFind(t *testing.T) {
 	seedSearchEntries(env)
 	h := NewApiHandler(env.service)
 	router := gin.New()
+	router.Use(apicontract.Middleware(t, "/api/v1/vmedis"))
 	router.GET("/journal-entries", h.Find)
 	router.GET("/journal-entries/:id", h.Get)
 

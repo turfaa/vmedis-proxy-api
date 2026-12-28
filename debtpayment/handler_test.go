@@ -9,14 +9,17 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
 	bifast "github.com/turfaa/ocbc-bifast-generator"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
 )
 
-func newTestRouter(env *testEnv) *gin.Engine {
+func newTestRouter(t testing.TB, env *testEnv) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	h := NewApiHandler(env.service)
 
 	r := gin.New()
+	r.Use(apicontract.Middleware(t, "/api/v1/debt-payments"))
 	r.GET("/debts", h.ListDebts)
 	r.GET("/bank-accounts", h.ListBankAccounts)
 	r.POST("/files", h.CreateFile)
@@ -38,7 +41,7 @@ const createBody = `{"requestId":"r1","transfers":[{"supplierVmedisId":1,"invoic
 func TestHandlerCreateAndDownload(t *testing.T) {
 	env := newTestEnv(t)
 	env.saveAccount(t, 1, "CENAIDJA", "1234567890", "PT Satu Farma")
-	r := newTestRouter(env)
+	r := newTestRouter(t, env)
 
 	w := do(r, http.MethodPost, "/files", createBody)
 	if w.Code != http.StatusCreated {
@@ -67,7 +70,7 @@ func TestHandlerCreateAndDownload(t *testing.T) {
 
 func TestHandlerErrorStatuses(t *testing.T) {
 	env := newTestEnv(t)
-	r := newTestRouter(env)
+	r := newTestRouter(t, env)
 
 	// No saved account: 422 with the problems.
 	w := do(r, http.MethodPost, "/files", createBody)
@@ -109,7 +112,7 @@ func TestHandlerErrorStatuses(t *testing.T) {
 func TestHandlerListBankAccounts(t *testing.T) {
 	env := newTestEnv(t)
 	env.saveAccount(t, 1, "CENAIDJA", "1234567890", "PT Satu Farma")
-	r := newTestRouter(env)
+	r := newTestRouter(t, env)
 
 	w := do(r, http.MethodGet, "/bank-accounts", "")
 	if w.Code != http.StatusOK {

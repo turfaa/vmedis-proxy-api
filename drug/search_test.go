@@ -13,7 +13,9 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+
 	"github.com/redis/go-redis/v9"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/database"
@@ -135,6 +137,7 @@ func TestGetDrugsSearch(t *testing.T) {
 			Service: NewService(redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()}), db, nil),
 		})
 		router := gin.New()
+		router.Use(apicontract.Middleware(t, "/api/v1"))
 		router.GET("/drugs", handler.GetDrugs)
 
 		get := func(t *testing.T, query string) (int, map[string]json.RawMessage) {

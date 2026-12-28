@@ -10,13 +10,16 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
 )
 
-func newTestRouter(service *Service) *gin.Engine {
+func newTestRouter(t testing.TB, service *Service) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 
 	h := NewApiHandler(service)
 	r := gin.New()
+	r.Use(apicontract.Middleware(t, "/api/v1/procurements"))
 	g := r.Group("/purchase-orders")
 	g.GET("/options", h.GetOptions)
 	g.GET("/item-details", h.GetItemDetails)
@@ -47,7 +50,7 @@ func doRequest(r http.Handler, method, path string, body any) *httptest.Response
 
 func TestHandlerStatuses(t *testing.T) {
 	env := newTestEnv(t)
-	r := newTestRouter(env.service)
+	r := newTestRouter(t, env.service)
 
 	invalid := createRequest(1, CreateItem{DrugName: "A", Quantity: ""})
 	rec := doRequest(r, http.MethodPost, "/purchase-orders", invalid)

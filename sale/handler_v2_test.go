@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
 	"github.com/glebarez/sqlite"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
 	"gorm.io/gorm"
 
 	"github.com/turfaa/vmedis-proxy-api/cui"
@@ -163,6 +165,7 @@ func setupRouterAndDB(t *testing.T, sales []models.Sale) (*gin.Engine, *gorm.DB)
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	router.Use(apicontract.Middleware(t, "/api/v2"))
 
 	// Mirrors the route registration in proxy/api.go, without auth middleware.
 	router.GET("/sales/drugs/:drug_code/last", handler.GetLastDrugSales)

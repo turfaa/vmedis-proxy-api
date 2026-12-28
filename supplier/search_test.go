@@ -10,6 +10,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/turfaa/vmedis-proxy-api/pkg2/apicontract"
+
 	"github.com/turfaa/vmedis-proxy-api/database"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
@@ -35,6 +37,7 @@ func TestGetSuppliersSearch(t *testing.T) {
 	}
 
 	router := gin.New()
+	router.Use(apicontract.Middleware(t, "/api/v1"))
 	router.GET("/suppliers", NewApiHandler(&Service{db: d}).GetSuppliers)
 	get := func(t *testing.T, query string) (int, string) {
 		t.Helper()
