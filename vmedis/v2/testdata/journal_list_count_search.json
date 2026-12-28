@@ -1,0 +1,28 @@
+{
+  "targetUrl": "jurnal/list-count",
+  "targetVersion": "apivi",
+  "targetOptions": {
+    "method": "POST"
+  },
+  "request": {
+    "a": "v0000",
+    "login_a": "v0000",
+    "reg": "ab12",
+    "mn_jenis": 1,
+    "app_jenis": 1,
+    "uid": 1001,
+    "cari": 4,
+    "tanggalawal": "1 Jan 2026",
+    "tanggalakhir": "31 Dec 2026",
+    "bulan": "Jan 2026",
+    "tahun": "2026",
+    "jrlno": "jrlm2610",
+    "jrlketerangan": "gaji",
+    "username": "1001",
+    "jrlaktif": ""
+  },
+  "response": {
+    "success": true,
+    "total": 2
+  }
+}

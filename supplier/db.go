@@ -8,12 +8,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/attribute"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/turfaa/vmedis-proxy-api/database"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/listquery"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/slices2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -54,6 +57,35 @@ func (d *Database) GetSuppliers(ctx context.Context) ([]models.Supplier, error) 
 	}
 
 	return suppliers, nil
+}
+
+// SearchSuppliers returns one page of the suppliers that are not
+// soft-deleted and whose name or code contains search (ignoring case; every
+// supplier when search is empty), ordered by name, and how many match.
+func (d *Database) SearchSuppliers(ctx context.Context, search string, offset, limit int) (suppliers []models.Supplier, total int64, err error) {
+	ctx, span := telemetry.StartSpan(ctx, "supplier.Database.SearchSuppliers",
+		attribute.Bool("apotek.search", search != ""),
+		attribute.Int("apotek.offset", offset),
+		attribute.Int("apotek.limit", limit),
+	)
+	defer telemetry.EndSpan(span, &err)
+
+	where := func(db *gorm.DB) *gorm.DB {
+		if search == "" {
+			return db
+		}
+		pattern := listquery.ContainsPattern(search)
+		return db.Where(`(LOWER(name) LIKE ? ESCAPE '\' OR LOWER(code) LIKE ? ESCAPE '\')`, pattern, pattern)
+	}
+
+	if err := where(d.dbCtx(ctx).Model(&models.Supplier{})).Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("count suppliers: %w", err)
+	}
+	if err := where(d.dbCtx(ctx)).Order("name").Order("id").Offset(offset).Limit(limit).Find(&suppliers).Error; err != nil {
+		return nil, 0, fmt.Errorf("search suppliers: %w", err)
+	}
+
+	return suppliers, total, nil
 }
 
 // UpsertVmedisSuppliers inserts the suppliers, or updates them by their

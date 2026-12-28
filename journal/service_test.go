@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +29,10 @@ type fakeVmedis struct {
 
 	accountCalls, reserveCalls, createCalls, findCalls int
 	created                                            []vmedisv2.NewJournalEntry
+
+	users    []vmedisv2.JournalUser
+	searches []vmedisv2.JournalSearch
+	details  map[int]vmedisv2.JournalEntryDetail
 }
 
 func (f *fakeVmedis) ListJournalAccounts(context.Context) ([]vmedisv2.JournalAccount, error) {
@@ -54,7 +60,7 @@ func (f *fakeVmedis) CreateJournalEntry(_ context.Context, e vmedisv2.NewJournal
 
 	f.created = append(f.created, e)
 	id := 1000 + len(f.entries)
-	f.entries = append(f.entries, vmedisv2.JournalEntry{ID: id, VoucherNo: e.VoucherNo, Time: e.Date, Description: e.Description, Amount: float64(e.Amount)})
+	f.entries = append(f.entries, vmedisv2.JournalEntry{ID: id, VoucherNo: e.VoucherNo, Time: e.Date, Description: e.Description, Amount: float64(e.Amount), Active: true})
 
 	if f.createErr != nil {
 		return vmedisv2.CreatedJournalEntry{}, f.createErr
@@ -74,6 +80,62 @@ func (f *fakeVmedis) FindJournalEntries(_ context.Context, filter vmedisv2.Journ
 		}
 	}
 	return res, nil
+}
+
+// matching filters f.entries like vmedis: by date, parts of the No. Bukti
+// and keterangan ignoring case, user and status, in the order recorded.
+func (f *fakeVmedis) matching(search vmedisv2.JournalSearch) []vmedisv2.JournalEntry {
+	f.searches = append(f.searches, search)
+
+	userName := ""
+	for _, u := range f.users {
+		if u.ID == search.UserID {
+			userName = u.Name
+		}
+	}
+
+	var res []vmedisv2.JournalEntry
+	for _, e := range f.entries {
+		switch {
+		case e.Time.Before(search.From) || !e.Time.Before(search.Until.AddDate(0, 0, 1)):
+		case !strings.Contains(strings.ToLower(e.VoucherNo), strings.ToLower(search.VoucherNo)):
+		case !strings.Contains(strings.ToLower(e.Description), strings.ToLower(search.Description)):
+		case search.UserID != 0 && e.Username != userName:
+		case search.Status == vmedisv2.JournalStatusActive && !e.Active:
+		case search.Status == vmedisv2.JournalStatusInactive && e.Active:
+		default:
+			res = append(res, e)
+		}
+	}
+	return res
+}
+
+func (f *fakeVmedis) CountJournalEntries(_ context.Context, search vmedisv2.JournalSearch) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.matching(search)), nil
+}
+
+func (f *fakeVmedis) ListJournalEntries(_ context.Context, search vmedisv2.JournalSearch, offset, limit int) ([]vmedisv2.JournalEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	all := f.matching(search)
+	if offset >= len(all) {
+		return nil, nil
+	}
+	return slices.Clone(all[offset:min(offset+limit, len(all))]), nil
+}
+
+func (f *fakeVmedis) ListJournalUsers(context.Context) ([]vmedisv2.JournalUser, error) {
+	return f.users, nil
+}
+
+func (f *fakeVmedis) GetJournalEntry(_ context.Context, id int) (vmedisv2.JournalEntryDetail, error) {
+	d, ok := f.details[id]
+	if !ok {
+		return vmedisv2.JournalEntryDetail{}, fmt.Errorf("get journal entry %d: %w", id, vmedisv2.ErrJournalEntryNotFound)
+	}
+	return d, nil
 }
 
 type fakeRedis struct {

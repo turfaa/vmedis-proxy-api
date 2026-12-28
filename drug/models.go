@@ -43,6 +43,20 @@ type Drug struct {
 	MinimumStock Stock   `json:"minimumStock"`
 	Units        []Unit  `json:"units"`
 	Stocks       []Stock `json:"stocks"`
+
+	// StockUnconvertible is set by a search when a unit of the drug's stock
+	// or minimum stock can't be converted to its smallest unit, so whether
+	// it is below the minimum is unknown. Never set by the unfiltered list.
+	StockUnconvertible bool `json:"stockUnconvertible,omitempty"`
+}
+
+// DrugSearchResponse is the response of GET /api/v1/drugs with filters or
+// paging: one page of the drugs that match, and how many match in all.
+type DrugSearchResponse struct {
+	Drugs    []Drug `json:"drugs"`
+	Total    int64  `json:"total"`
+	Page     int    `json:"page"`
+	PageSize int    `json:"pageSize"`
 }
 
 // FromDBDrug creates Drug from models.Drug.

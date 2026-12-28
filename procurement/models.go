@@ -2,6 +2,7 @@ package procurement
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/turfaa/vmedis-proxy-api/database/models"
@@ -34,6 +35,51 @@ func (r DumpProcurementsRequest) ExtractDates() (time.Time, time.Time, error) {
 type RecommendationsResponse struct {
 	Recommendations []Recommendation `json:"recommendations"`
 	ComputedAt      time.Time        `json:"computedAt"`
+}
+
+// RecommendationsSearchResponse is the response of the recommendations API
+// with q, page or pageSize: one page of the recommendations that match, in
+// their usual order, and how many match.
+type RecommendationsSearchResponse struct {
+	Recommendations []Recommendation `json:"recommendations"`
+	ComputedAt      time.Time        `json:"computedAt"`
+	Total           int              `json:"total"`
+	Page            int              `json:"page"`
+	PageSize        int              `json:"pageSize"`
+}
+
+// SearchRecommendations returns one page of the recommendations whose drug
+// name, drug code or supplier contains search, ignoring case (all of them
+// when search is empty), and how many match. The recommendations are one
+// precomputed list in Redis, so they are filtered here rather than in a query.
+func SearchRecommendations(all RecommendationsResponse, search string, offset, limit int) RecommendationsSearchResponse {
+	needle := strings.ToLower(strings.TrimSpace(search))
+	matched := make([]Recommendation, 0, len(all.Recommendations))
+	for _, r := range all.Recommendations {
+		if needle == "" || r.matches(needle) {
+			matched = append(matched, r)
+		}
+	}
+
+	page := []Recommendation{}
+	if offset < len(matched) {
+		page = matched[offset:min(offset+limit, len(matched))]
+	}
+
+	return RecommendationsSearchResponse{
+		Recommendations: page,
+		ComputedAt:      all.ComputedAt,
+		Total:           len(matched),
+	}
+}
+
+func (r Recommendation) matches(lowerNeedle string) bool {
+	for _, field := range []string{r.DrugStock.Drug.Name, r.DrugStock.Drug.VmedisCode, r.DrugStock.Drug.Supplier, r.FromSupplier} {
+		if strings.Contains(strings.ToLower(field), lowerNeedle) {
+			return true
+		}
+	}
+	return false
 }
 
 // RecommendationStatus represents the state of procurement recommendation generation.

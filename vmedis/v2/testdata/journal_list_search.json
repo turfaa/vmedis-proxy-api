@@ -1,0 +1,65 @@
+{
+  "targetUrl": "jurnal/list",
+  "targetVersion": "apivi",
+  "targetOptions": {
+    "method": "POST"
+  },
+  "request": {
+    "a": "v0000",
+    "login_a": "v0000",
+    "reg": "ab12",
+    "mn_jenis": 1,
+    "app_jenis": 1,
+    "uid": 1001,
+    "cari": 4,
+    "tanggalawal": "1 Jan 2026",
+    "tanggalakhir": "31 Dec 2026",
+    "bulan": "Jan 2026",
+    "tahun": "2026",
+    "jrlno": "jrlm2610",
+    "jrlketerangan": "gaji",
+    "username": "1001",
+    "jrlaktif": "",
+    "limit": 2,
+    "offset": 0
+  },
+  "response": {
+    "success": true,
+    "data": [
+      {
+        "jrlid": 1000001,
+        "jrltanggal": "2026-10-31 10:00:00",
+        "jrlno": "JRLM2610310001",
+        "jrlketerangan": "Gaji Karyawan Contoh Oktober 2026 (Snapshot #42)",
+        "jrlaktif": 1,
+        "uid": 1001,
+        "jsid": 0,
+        "shfid": 0,
+        "join_id": null,
+        "username": "admin",
+        "djdebit": "2500000.00",
+        "_no": 1,
+        "tanggal": "31 Oct 2026 10:00:00",
+        "statusLabel": "Aktif",
+        "nominal": 2500000
+      },
+      {
+        "jrlid": 1000009,
+        "jrltanggal": "2026-10-30 09:00:00",
+        "jrlno": "JRLM2610300004",
+        "jrlketerangan": "Gaji Karyawan Contoh 2 Oktober 2026 (Snapshot #43)",
+        "jrlaktif": 0,
+        "uid": 1001,
+        "jsid": 0,
+        "shfid": 0,
+        "join_id": null,
+        "username": "admin",
+        "djdebit": "1750000.00",
+        "_no": 2,
+        "tanggal": "30 Oct 2026 09:00:00",
+        "statusLabel": "Tidak Aktif",
+        "nominal": 1750000
+      }
+    ]
+  }
+}

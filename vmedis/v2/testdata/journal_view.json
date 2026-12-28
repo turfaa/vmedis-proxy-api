@@ -1,0 +1,55 @@
+{
+  "targetUrl": "jurnal/view",
+  "targetVersion": "apivi",
+  "targetOptions": {
+    "method": "POST"
+  },
+  "request": {
+    "a": "v0000",
+    "login_a": "v0000",
+    "reg": "ab12",
+    "mn_jenis": 1,
+    "app_jenis": 1,
+    "uid": 1001,
+    "jrlid": 1000001
+  },
+  "response": {
+    "success": true,
+    "data": {
+      "jrlid": 1000001,
+      "jrltanggal": "2026-10-31 10:00:00",
+      "jrlno": "JRLM2610310001",
+      "jrlketerangan": "Gaji Karyawan Contoh Oktober 2026 (Snapshot #42)",
+      "jrlnominal": 2500000,
+      "jrlaktif": 1,
+      "uid": 1001,
+      "username": "admin",
+      "jsid": 0,
+      "jsnama": null,
+      "shfid": 0,
+      "join_id": null,
+      "akkodedebit": 501,
+      "akkodekredit": 502,
+      "aknamadebit": "610001 / Beban Gaji",
+      "aknamakredit": "111004 / Bank Contoh",
+      "djdebit": "2500000.00",
+      "djkredit": "2500000.00",
+      "details": [
+        {
+          "djid": 2000002,
+          "akid": 502,
+          "akkode": "111004 / Bank Contoh",
+          "djdebit": "0.00",
+          "djkredit": "2500000.00"
+        },
+        {
+          "djid": 2000001,
+          "akid": 501,
+          "akkode": "610001 / Beban Gaji",
+          "djdebit": "2500000.00",
+          "djkredit": "0.00"
+        }
+      ]
+    }
+  }
+}

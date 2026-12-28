@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/listquery"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/time2"
 )
@@ -20,8 +21,21 @@ type ApiHandler struct {
 	stockOpnameLookupStartTime time.Time
 }
 
-// GetDrugs handles requests to get all drugs.
+// searchParams are the query parameters that make GET /drugs a search. Without
+// any of them it returns every drug, as it always has.
+var searchParams = []string{"q", "code", "stock", "page", "pageSize"}
+
+// GetDrugs handles requests to get all drugs, or to search them when any of
+// searchParams is given.
 func (h *ApiHandler) GetDrugs(c *gin.Context) {
+	query := c.Request.URL.Query()
+	for _, param := range searchParams {
+		if query.Has(param) {
+			h.SearchDrugs(c)
+			return
+		}
+	}
+
 	drugs, err := h.service.GetDrugs(c.Request.Context())
 	if err != nil {
 		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get drugs: %w", err))
@@ -34,6 +48,47 @@ func (h *ApiHandler) GetDrugs(c *gin.Context) {
 	}
 
 	c.JSON(200, DrugsResponse{Drugs: drugs})
+}
+
+// SearchDrugs handles a search of the drugs by part of the name or code (q),
+// exact codes (code, repeatable) and stock (out or below_minimum), one page
+// at a time.
+func (h *ApiHandler) SearchDrugs(c *gin.Context) {
+	query, err := listquery.Parse(c)
+	if err != nil {
+		gin2.RespondError(c, http.StatusBadRequest, fmt.Errorf("invalid request: %w", err))
+		return
+	}
+
+	stock, err := ParseStockFilter(strings.TrimSpace(c.Query("stock")))
+	if err != nil {
+		gin2.RespondError(c, http.StatusBadRequest, fmt.Errorf("invalid request: %w", err))
+		return
+	}
+
+	filter := SearchFilter{
+		Search: query.Search,
+		Codes:  listquery.Values(c, "code"),
+		Stock:  stock,
+	}
+
+	result, err := h.service.SearchDrugs(c.Request.Context(), filter, query.Offset(), query.PageSize)
+	if err != nil {
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to search drugs: %w", err))
+		return
+	}
+
+	for i, drug := range result.Drugs {
+		drug.Units = filterUnits(drug.Units)
+		result.Drugs[i] = drug
+	}
+
+	c.JSON(200, DrugSearchResponse{
+		Drugs:    result.Drugs,
+		Total:    result.Total,
+		Page:     query.Page,
+		PageSize: query.PageSize,
+	})
 }
 
 // GetDrugsToStockOpname handles requests to get the drugs to stock opname.

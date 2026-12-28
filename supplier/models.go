@@ -11,6 +11,15 @@ type SuppliersResponse struct {
 	Suppliers []Supplier `json:"suppliers"`
 }
 
+// SuppliersSearchResponse is the response of the suppliers API with q, page
+// or pageSize: one page of the suppliers that match, and how many match.
+type SuppliersSearchResponse struct {
+	Suppliers []Supplier `json:"suppliers"`
+	Total     int64      `json:"total"`
+	Page      int        `json:"page"`
+	PageSize  int        `json:"pageSize"`
+}
+
 // Supplier is a supplier the pharmacy procures drugs from.
 type Supplier struct {
 	VmedisID          int     `json:"vmedisId"`

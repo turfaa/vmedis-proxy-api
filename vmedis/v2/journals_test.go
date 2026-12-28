@@ -205,8 +205,8 @@ func TestFindJournalEntries(t *testing.T) {
 	}
 
 	want := []JournalEntry{
-		{ID: 1000001, VoucherNo: "JRLM2610310001", Time: time.Date(2026, 10, 31, 10, 0, 0, 0, time.Local), Description: "Gaji Karyawan Contoh Oktober 2026 (Snapshot #42)", Amount: 2500000, Username: "admin"},
-		{ID: 1000002, VoucherNo: "JRLM2610310002", Time: time.Date(2026, 10, 31, 10, 0, 5, 0, time.Local), Description: "Pelunasan Utang Kasbon - Karyawan Contoh Oktober 2026 (Snapshot #42)", Amount: 150000, Username: "admin"},
+		{ID: 1000001, VoucherNo: "JRLM2610310001", Time: time.Date(2026, 10, 31, 10, 0, 0, 0, time.Local), Description: "Gaji Karyawan Contoh Oktober 2026 (Snapshot #42)", Amount: 2500000, Username: "admin", Active: true},
+		{ID: 1000002, VoucherNo: "JRLM2610310002", Time: time.Date(2026, 10, 31, 10, 0, 5, 0, time.Local), Description: "Pelunasan Utang Kasbon - Karyawan Contoh Oktober 2026 (Snapshot #42)", Amount: 150000, Username: "admin", Active: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got\n%+v\nwant\n%+v", got, want)

@@ -44,3 +44,67 @@ type Entry struct {
 type FindResponse struct {
 	Entries []Entry `json:"entries"`
 }
+
+// SearchRequest is a period search of the journal entries in vmedis, with
+// the filters of its Data Jurnal Keuangan page.
+type SearchRequest struct {
+	// From and Until are the first and last dates, YYYY-MM-DD, at most
+	// MaxSearchDays apart.
+	From  string
+	Until string
+	// Query is part of the keterangan, ignoring case.
+	Query string
+	// VoucherNo is part of the No. Bukti, ignoring case.
+	VoucherNo string
+	// Username is the petugas' vmedis username, ignoring case.
+	Username string
+	// Status is active (the default), inactive or all.
+	Status   string
+	Page     int
+	PageSize int
+}
+
+// SearchEntry is a journal entry found by a search.
+type SearchEntry struct {
+	Entry
+	// Status is active or inactive.
+	Status string `json:"status"`
+}
+
+// SearchResponse is one page of a journal search, newest first: the entries
+// recorded last come first.
+type SearchResponse struct {
+	Entries []SearchEntry `json:"entries"`
+	// Total is the number of entries found, on every page.
+	Total    int `json:"total"`
+	Page     int `json:"page"`
+	PageSize int `json:"pageSize"`
+	// From and Until are the period searched, YYYY-MM-DD.
+	From  string `json:"from"`
+	Until string `json:"until"`
+}
+
+// Account is an account (akun) of a journal entry.
+type Account struct {
+	// Code is the account code (akkode), e.g. 111004.
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// Line is one account's side of a journal entry.
+type Line struct {
+	Account Account `json:"account"`
+	// Debit and Credit are decimal strings.
+	Debit  string `json:"debit"`
+	Credit string `json:"credit"`
+}
+
+// EntryDetail is one journal entry with its accounts: Amount moves from
+// CreditAccount to DebitAccount.
+type EntryDetail struct {
+	SearchEntry
+	DebitAccount  Account `json:"debitAccount"`
+	CreditAccount Account `json:"creditAccount"`
+	// Lines are the entry's debit and credit lines, one per account.
+	Lines []Line `json:"lines"`
+}

@@ -288,6 +288,7 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 		)
 		{
 			journalEntries.GET("", s.journalHandler.Find)
+			journalEntries.GET("/:id", s.journalHandler.Get)
 			journalEntries.POST("", s.journalHandler.Create)
 		}
 

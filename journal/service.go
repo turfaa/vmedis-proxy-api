@@ -61,6 +61,10 @@ type vmedisClient interface {
 	ReserveJournalVoucherNo(ctx context.Context, date time.Time) (string, error)
 	CreateJournalEntry(ctx context.Context, entry vmedisv2.NewJournalEntry) (vmedisv2.CreatedJournalEntry, error)
 	FindJournalEntries(ctx context.Context, filter vmedisv2.JournalEntryFilter) ([]vmedisv2.JournalEntry, error)
+	CountJournalEntries(ctx context.Context, search vmedisv2.JournalSearch) (int, error)
+	ListJournalEntries(ctx context.Context, search vmedisv2.JournalSearch, offset, limit int) ([]vmedisv2.JournalEntry, error)
+	ListJournalUsers(ctx context.Context) ([]vmedisv2.JournalUser, error)
+	GetJournalEntry(ctx context.Context, id int) (vmedisv2.JournalEntryDetail, error)
 }
 
 type requestStore interface {
@@ -317,8 +321,9 @@ func (s *Service) findExisting(ctx context.Context, payload models.JournalEntryR
 }
 
 // findOn lists the entries dated day. The keterangan filter of vmedis is not
-// used: whether and how it matches is unverified, and a day has few entries,
-// so they are matched here instead.
+// used, though it matches part of the text ignoring case (checked
+// 2026-12-28): a day has few entries, and matching them here keeps Find and
+// the duplicate check of Create exactly as they were.
 func (s *Service) findOn(ctx context.Context, day time.Time) ([]vmedisv2.JournalEntry, error) {
 	if err := s.wait(ctx); err != nil {
 		return nil, err

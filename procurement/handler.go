@@ -12,6 +12,7 @@ import (
 
 	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
+	"github.com/turfaa/vmedis-proxy-api/pkg2/listquery"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
@@ -67,6 +68,20 @@ func (h *ApiHandler) GetRecommendations(c *gin.Context) {
 	recommendations, err := h.service.GetRecommendations(c.Request.Context())
 	if err != nil {
 		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get recommendations: %w", err))
+		return
+	}
+
+	// With q, page or pageSize, only one page of the matching ones.
+	if query := c.Request.URL.Query(); query.Has("q") || query.Has("page") || query.Has("pageSize") {
+		lq, err := listquery.Parse(c)
+		if err != nil {
+			gin2.RespondError(c, http.StatusBadRequest, fmt.Errorf("invalid request: %w", err))
+			return
+		}
+
+		result := SearchRecommendations(recommendations, lq.Search, lq.Offset(), lq.PageSize)
+		result.Page, result.PageSize = lq.Page, lq.PageSize
+		c.Render(200, gin2.JSONV2Renderer{Data: result})
 		return
 	}
 

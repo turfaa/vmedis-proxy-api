@@ -62,7 +62,26 @@ func PostgresDB(dsn string) (*gorm.DB, error) {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}
 
+	createTrigramIndexes(db)
+
 	return db, nil
+}
+
+// createTrigramIndexes adds the trigram indexes that let a drug search by part
+// of the name or code ("contains", LOWER(column) LIKE '%...%') use an index.
+// pg_trgm is a trusted extension, so the database's owner may create it. A
+// failure only slows the search down, so it is logged, not returned.
+func createTrigramIndexes(db *gorm.DB) {
+	for _, statement := range []string{
+		`CREATE EXTENSION IF NOT EXISTS pg_trgm`,
+		`CREATE INDEX IF NOT EXISTS idx_drugs_name_trgm ON drugs USING gin (LOWER(name) gin_trgm_ops)`,
+		`CREATE INDEX IF NOT EXISTS idx_drugs_vmedis_code_trgm ON drugs USING gin (LOWER(vmedis_code) gin_trgm_ops)`,
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			slog.Warn("Failed to create the drug search's trigram indexes; drug search works without them, more slowly", "error", err)
+			return
+		}
+	}
 }
 
 // AutoMigrate auto migrates available models.

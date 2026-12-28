@@ -41,6 +41,17 @@ func (s *Service) GetSuppliers(ctx context.Context) ([]Supplier, error) {
 	return slices2.Map(dbSuppliers, FromDBSupplier), nil
 }
 
+// SearchSuppliers returns one page of the suppliers whose name or code
+// contains search, ordered by name, and how many match.
+func (s *Service) SearchSuppliers(ctx context.Context, search string, offset, limit int) ([]Supplier, int64, error) {
+	dbSuppliers, total, err := s.db.SearchSuppliers(ctx, search, offset, limit)
+	if err != nil {
+		return nil, 0, fmt.Errorf("search suppliers in DB: %w", err)
+	}
+
+	return slices2.Map(dbSuppliers, FromDBSupplier), total, nil
+}
+
 // DumpSuppliersFromVmedisToDB upserts all the suppliers in vmedis to the DB,
 // and soft-deletes the suppliers in the DB that are no longer in vmedis.
 // It returns ErrDumpInProgress if another dump is running.

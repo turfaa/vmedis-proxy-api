@@ -427,15 +427,60 @@ paths:
     get:
       operationId: getDrugs
       tags: [Drugs]
-      summary: Get all drugs
-      description: Returns all drugs in the inventory. Responses are cached for one minute.
+      summary: Get or search the drugs
+      description: |
+        Without parameters, returns all drugs in the inventory (`DrugsResponse`),
+        as it always has.
+
+        With any of `q`, `code`, `stock`, `page` or `pageSize`, searches them
+        instead and returns one page, ordered by name, with the number of matches
+        (`DrugSearchResponse`). Filtering and paging happen in the database.
+
+        Either way only recently updated drugs are returned: those updated within
+        the shortest of 27 hours, 3, 7 or 30 days that holds at least 1,000 drugs,
+        or else every drug. A search chooses that window from all drugs before
+        filtering, so it covers the same drugs as the unfiltered list.
+
+        Responses are cached for one minute, per full URL.
+      parameters:
+        - name: q
+          in: query
+          description: Part of the name or the Vmedis code, ignoring case.
+          schema:
+            type: string
+        - name: code
+          in: query
+          description: Exact Vmedis codes. Repeat the parameter for several.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: stock
+          in: query
+          description: |
+            `out`: no stock left in any unit.
+            `below_minimum`: a minimum stock is set and the stock, converted to the
+            drug's smallest unit, is below it. A drug whose stock or minimum is in
+            a unit that can't be converted is included too, with
+            `stockUnconvertible: true`.
+          schema:
+            type: string
+            enum: [out, below_minimum]
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
       responses:
         '200':
-          description: All drugs.
+          description: All drugs, or one page of a search.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DrugsResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/DrugsResponse'
+                  - $ref: '#/components/schemas/DrugSearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -487,14 +532,33 @@ paths:
       operationId: getProcurementRecommendations
       tags: [Procurements]
       summary: Get procurement recommendations
-      description: Returns the latest procurement recommendations computed and stored in Redis.
+      description: |
+        Returns the latest procurement recommendations computed and stored in Redis.
+
+        With any of `q`, `page` or `pageSize`, returns one page of the
+        recommendations whose drug name, drug code or supplier contains `q`
+        (ignoring case), in their usual order, with the number of matches
+        (`RecommendationsSearchResponse`). The recommendations are one
+        precomputed list, so they are filtered in memory.
+      parameters:
+        - name: q
+          in: query
+          description: Part of the drug name, drug code or supplier, ignoring case.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
       responses:
         '200':
           description: Procurement recommendations.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RecommendationsResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/RecommendationsResponse'
+                  - $ref: '#/components/schemas/RecommendationsSearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1113,15 +1177,31 @@ paths:
         Returns all the suppliers synced from Vmedis to the database, ordered by
         name. Suppliers no longer in Vmedis are left out. Requires the `admin`
         or `staff` role.
+
+        With any of `q`, `page` or `pageSize`, returns one page of the suppliers
+        whose name or code contains `q` (ignoring case), with the number of
+        matches (`SuppliersSearchResponse`), filtered and paged in the database.
       security:
         - EmailAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Part of the name or code, ignoring case.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
       responses:
         '200':
-          description: All suppliers.
+          description: All suppliers, or one page of a search.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SuppliersResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/SuppliersResponse'
+                  - $ref: '#/components/schemas/SuppliersSearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -1177,32 +1257,78 @@ paths:
     get:
       operationId: findJournalEntries
       tags: [Journal Entries]
-      summary: Find journal entries in Vmedis
+      summary: Find or search journal entries in Vmedis
       description: |
-        Lists the active Vmedis journal entries dated `date` whose keterangan
-        contains `q` (case-insensitive), straight from Vmedis. Never cached.
-        Requires the `admin` role.
+        Read live from Vmedis on every call, never cached, under the shared Vmedis
+        rate limit. Requires the `admin` role.
+
+        **One-day lookup** (only `date` and `q`): lists the active entries dated
+        `date` whose keterangan contains `q` (case-insensitive), all of them
+        (`JournalEntriesResponse`). HRIS uses it to avoid posting a salary twice.
+
+        **Period search** (any of `from`, `until`, `voucherNo`, `username`,
+        `status`, `page` or `pageSize`): the filters of the Vmedis Data Jurnal
+        Keuangan page, applied by Vmedis, with the total from Vmedis' own count
+        (`JournalSearchResponse`). The period is `from` to `until` (or `date` for
+        both), at most 366 days. Entries come newest first: the ones recorded last
+        come first, which is not always the order of their dates, since an entry
+        can be recorded with an earlier date. An entry recorded while paging can
+        shift a page by one.
       security:
         - EmailAuth: []
       parameters:
         - name: date
           in: query
-          required: true
+          description: |
+            The day of a one-day lookup. In a period search, the period when `from`
+            and `until` are left out.
           schema:
             type: string
             format: date
         - name: q
           in: query
-          description: Part of the keterangan. Every entry of the date when left out.
+          description: Part of the keterangan, ignoring case. Every entry when left out.
           schema:
             type: string
+        - name: from
+          in: query
+          description: First day of a period search.
+          schema:
+            type: string
+            format: date
+        - name: until
+          in: query
+          description: Last day of a period search, at most 365 days after `from`.
+          schema:
+            type: string
+            format: date
+        - name: voucherNo
+          in: query
+          description: Part of the No. Bukti, ignoring case.
+          schema:
+            type: string
+        - name: username
+          in: query
+          description: The petugas' Vmedis username, ignoring case. An unknown one is a `400`.
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Defaults to `active`.
+          schema:
+            type: string
+            enum: [active, inactive, all]
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
       responses:
         '200':
           description: The entries found.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JournalEntriesResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/JournalEntriesResponse'
+                  - $ref: '#/components/schemas/JournalSearchResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -1281,6 +1407,41 @@ paths:
                     type: boolean
         '500':
           $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/vmedis/journal-entries/{id}:
+    get:
+      operationId: getJournalEntry
+      tags: [Journal Entries]
+      summary: Get a journal entry in Vmedis
+      description: |
+        Returns one journal entry with its debit and credit accounts, read live
+        from Vmedis (the call of the detail view of its Data Jurnal Keuangan
+        page). Never cached, under the shared Vmedis rate limit. Requires the
+        `admin` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The Vmedis journal ID (`vmedisId`, jrlid).
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The entry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntryDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
 
   /api/v1/users/login:
     post:
@@ -3116,6 +3277,94 @@ components:
                 type: string
                 description: The Vmedis user the entry is recorded under.
 
+    JournalSearchEntry:
+      type: object
+      required: [vmedisId, voucherNo, time, description, amount, username, status]
+      properties:
+        vmedisId:
+          type: integer
+        voucherNo:
+          type: string
+          description: The No. Bukti.
+        time:
+          type: string
+          format: date-time
+        description:
+          type: string
+          description: The keterangan.
+        amount:
+          type: string
+          description: A decimal string.
+        username:
+          type: string
+          description: The petugas, the Vmedis user the entry is recorded under.
+        status:
+          type: string
+          enum: [active, inactive]
+
+    JournalSearchResponse:
+      type: object
+      required: [entries, total, page, pageSize, from, until]
+      properties:
+        entries:
+          type: array
+          description: Newest recorded first.
+          items:
+            $ref: '#/components/schemas/JournalSearchEntry'
+        total:
+          type: integer
+          description: The number of entries found, on every page.
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        from:
+          type: string
+          format: date
+          description: The first day of the period searched.
+        until:
+          type: string
+          format: date
+          description: The last day of the period searched.
+
+    JournalAccountRef:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          description: The account code (akkode).
+          example: '111004'
+        name:
+          type: string
+
+    JournalEntryDetail:
+      description: A journal entry with its accounts. `amount` moves from `creditAccount` to `debitAccount`.
+      allOf:
+        - $ref: '#/components/schemas/JournalSearchEntry'
+        - type: object
+          required: [debitAccount, creditAccount, lines]
+          properties:
+            debitAccount:
+              $ref: '#/components/schemas/JournalAccountRef'
+            creditAccount:
+              $ref: '#/components/schemas/JournalAccountRef'
+            lines:
+              type: array
+              description: The entry's debit and credit lines, one per account.
+              items:
+                type: object
+                required: [account, debit, credit]
+                properties:
+                  account:
+                    $ref: '#/components/schemas/JournalAccountRef'
+                  debit:
+                    type: string
+                    description: A decimal string.
+                  credit:
+                    type: string
+                    description: A decimal string.
+
     ErrorResponse:
       type: object
       properties:
@@ -3167,6 +3416,22 @@ components:
           items:
             $ref: '#/components/schemas/Drug'
 
+    DrugSearchResponse:
+      type: object
+      required: [drugs, total, page, pageSize]
+      properties:
+        drugs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Drug'
+        total:
+          type: integer
+          description: The number of drugs that match, on every page.
+        page:
+          type: integer
+        pageSize:
+          type: integer
+
     Drug:
       type: object
       description: A drug in the inventory.
@@ -3193,6 +3458,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Stock'
+        stockUnconvertible:
+          type: boolean
+          description: |
+            Only in a search, and only when true: a unit of the stock or of the
+            minimum stock can't be converted to the drug's smallest unit, so
+            whether it is below the minimum is unknown.
 
     DrugUnit:
       type: object
@@ -3479,6 +3750,25 @@ components:
         computedAt:
           type: string
           format: date-time
+
+    RecommendationsSearchResponse:
+      type: object
+      required: [recommendations, computedAt, total, page, pageSize]
+      properties:
+        recommendations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Recommendation'
+        computedAt:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          description: The number of recommendations that match, on every page.
+        page:
+          type: integer
+        pageSize:
+          type: integer
 
     RecommendationStatusResponse:
       type: object
@@ -4112,6 +4402,22 @@ components:
           items:
             $ref: '#/components/schemas/Supplier'
       required: [suppliers]
+
+    SuppliersSearchResponse:
+      type: object
+      required: [suppliers, total, page, pageSize]
+      properties:
+        suppliers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Supplier'
+        total:
+          type: integer
+          description: The number of suppliers that match, on every page.
+        page:
+          type: integer
+        pageSize:
+          type: integer
 
     Supplier:
       type: object
