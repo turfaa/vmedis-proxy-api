@@ -1,7 +1,9 @@
 package sale
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -43,7 +45,19 @@ func (s *ApiHandler) GetSoldDrugs(c *gin.Context) {
 		return
 	}
 
-	soldDrugs, err := s.service.GetSoldDrugsBetweenTime(c.Request.Context(), from, to)
+	getSoldDrugs := s.service.GetSoldDrugsBetweenTime
+	if raw := c.Query("saleLineNames"); raw != "" {
+		withSaleLines, err := strconv.ParseBool(raw)
+		if err != nil {
+			c.JSON(400, gin.H{"error": fmt.Sprintf("invalid saleLineNames: %q is not a boolean", raw)})
+			return
+		}
+		if withSaleLines {
+			getSoldDrugs = s.service.GetSoldDrugsWithSaleLinesBetweenTime
+		}
+	}
+
+	soldDrugs, err := getSoldDrugs(c.Request.Context(), from, to)
 	if err != nil {
 		gin2.RespondError(c, http.StatusInternalServerError, err)
 		return

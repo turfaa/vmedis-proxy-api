@@ -63,6 +63,35 @@ func (d *Database) GetDrugSalesStatsBetweenTime(ctx context.Context, from time.T
 	return stats, nil
 }
 
+// GetSaleLineDrugNames returns the different drug names, sorted, that the
+// sale lines between the given times have for each of the given drug codes.
+func (d *Database) GetSaleLineDrugNames(ctx context.Context, from time.Time, to time.Time, drugCodes []string) (map[string][]string, error) {
+	var rows []struct {
+		DrugCode string
+		DrugName string
+	}
+	if err := d.dbCtx(ctx).
+		Model(&models.SaleUnit{}).
+		Distinct("sale_units.drug_code", "sale_units.drug_name").
+		Joins("JOIN sales ON sales.invoice_number = sale_units.invoice_number AND sales.deleted_at IS NULL").
+		Where("sales.sold_at BETWEEN ? AND ?", from, to).
+		Where("sale_units.drug_code IN ?", drugCodes).
+		Where("sale_units.drug_name <> ''").
+		Order("sale_units.drug_code").
+		Order("sale_units.drug_name").
+		Scan(&rows).
+		Error; err != nil {
+		return nil, fmt.Errorf("get sale line drug names from database: %w", err)
+	}
+
+	names := make(map[string][]string, len(rows))
+	for _, r := range rows {
+		names[r.DrugCode] = append(names[r.DrugCode], r.DrugName)
+	}
+
+	return names, nil
+}
+
 func (d *Database) GetAggregatedSalesBetweenTime(ctx context.Context, from time.Time, to time.Time) ([]AggregatedSale, error) {
 	var sales []AggregatedSale
 	if err := d.dbCtx(ctx).

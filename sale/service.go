@@ -47,7 +47,20 @@ func (s *Service) GetLastDrugSales(ctx context.Context, drugCode string, limit i
 	return sales, nil
 }
 
+// GetSoldDrugsBetweenTime returns the drugs sold between the given times.
+// A sold drug that isn't in the drugs table, such as a service, has an empty
+// Drug.
 func (s *Service) GetSoldDrugsBetweenTime(ctx context.Context, from time.Time, to time.Time) ([]SoldDrug, error) {
+	return s.getSoldDrugsBetweenTime(ctx, from, to, false)
+}
+
+// GetSoldDrugsWithSaleLinesBetweenTime is GetSoldDrugsBetweenTime with
+// SaleLine set for the drugs that aren't in the drugs table.
+func (s *Service) GetSoldDrugsWithSaleLinesBetweenTime(ctx context.Context, from time.Time, to time.Time) ([]SoldDrug, error) {
+	return s.getSoldDrugsBetweenTime(ctx, from, to, true)
+}
+
+func (s *Service) getSoldDrugsBetweenTime(ctx context.Context, from time.Time, to time.Time, withSaleLines bool) ([]SoldDrug, error) {
 	stats, err := s.db.GetDrugSalesStatsBetweenTime(ctx, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("get drug sales stats between %s - %s: %w", from, to, err)
@@ -76,6 +89,12 @@ func (s *Service) GetSoldDrugsBetweenTime(ctx context.Context, from time.Time, t
 		}
 	}
 
+	if withSaleLines {
+		if err := s.addSaleLines(ctx, from, to, soldDrugs); err != nil {
+			return nil, err
+		}
+	}
+
 	soldDrugsSlice := make([]SoldDrug, 0, len(soldDrugs))
 	for _, d := range soldDrugs {
 		soldDrugsSlice = append(soldDrugsSlice, d)
@@ -90,6 +109,34 @@ func (s *Service) GetSoldDrugsBetweenTime(ctx context.Context, from time.Time, t
 	})
 
 	return soldDrugsSlice, nil
+}
+
+// addSaleLines sets SaleLine for the sold drugs, by drug code, that weren't
+// found in the drugs table.
+func (s *Service) addSaleLines(ctx context.Context, from time.Time, to time.Time, soldDrugs map[string]SoldDrug) error {
+	var missing []string
+	for code, d := range soldDrugs {
+		if code == "" || d.Drug.VmedisCode == "" {
+			missing = append(missing, code)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+
+	names, err := s.db.GetSaleLineDrugNames(ctx, from, to, missing)
+	if err != nil {
+		return fmt.Errorf("get sale line drug names between %s - %s: %w", from, to, err)
+	}
+
+	for _, code := range missing {
+		d := soldDrugs[code]
+		d.SaleLine = &SoldDrugSaleLine{DrugCode: code, DrugNames: []string{}}
+		d.SaleLine.DrugNames = append(d.SaleLine.DrugNames, names[code]...)
+		soldDrugs[code] = d
+	}
+
+	return nil
 }
 
 func (s *Service) GetSalesStatisticsSensors(ctx context.Context) (StatisticsSensors, error) {

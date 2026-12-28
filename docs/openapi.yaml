@@ -148,12 +148,21 @@ paths:
       operationId: getSoldDrugs
       tags: [Sales]
       summary: Get sold drugs
-      description: Returns the drugs sold in the given time range (defaults to today), aggregated per drug.
+      description: |
+        Returns the drugs sold in the given time range (defaults to today),
+        aggregated per drug. A sold drug that isn't in the drug list, such as
+        a service, has an empty `drug`.
       parameters:
         - $ref: '#/components/parameters/DateQuery'
         - $ref: '#/components/parameters/FromQuery'
         - $ref: '#/components/parameters/UntilQuery'
         - $ref: '#/components/parameters/ToQuery'
+        - name: saleLineNames
+          in: query
+          description: Set `saleLine` on the sold drugs that aren't in the drug list.
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Sold drugs in the given time range.
@@ -3698,6 +3707,21 @@ components:
         totalAmount:
           type: number
           description: The total amount sold.
+        saleLine:
+          type: object
+          description: |
+            What the sale lines say about a drug that isn't in the drug list.
+            Only with `saleLineNames=true`, and only for those drugs.
+          required: [drugCode, drugNames]
+          properties:
+            drugCode:
+              type: string
+              description: The drug code. Empty when the sale lines have none.
+            drugNames:
+              type: array
+              description: The different names the sale lines have for the code. Empty when they have none.
+              items:
+                type: string
 
     StatisticsResponse:
       type: object

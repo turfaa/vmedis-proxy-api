@@ -112,6 +112,17 @@ type SoldDrug struct {
 	Drug        drug.Drug `json:"drug"`
 	Occurrences int       `json:"occurrences"`
 	TotalAmount float64   `json:"totalAmount"`
+	// SaleLine is what the sale lines say about a drug that isn't in the
+	// drugs table, whose Drug is empty. Only set when asked for.
+	SaleLine *SoldDrugSaleLine `json:"saleLine,omitempty"`
+}
+
+// SoldDrugSaleLine identifies a sold drug by its sale lines.
+type SoldDrugSaleLine struct {
+	// DrugCode is empty when the sale lines have none.
+	DrugCode string `json:"drugCode"`
+	// DrugNames are the different names the sale lines have for the code.
+	DrugNames []string `json:"drugNames"`
 }
 
 type StatisticsResponse struct {

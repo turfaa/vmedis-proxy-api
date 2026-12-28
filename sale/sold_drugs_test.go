@@ -2,9 +2,15 @@ package sale
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/turfaa/vmedis-proxy-api/database"
 	"github.com/turfaa/vmedis-proxy-api/database/models"
@@ -144,5 +150,101 @@ func TestGetSoldDrugsBetweenTimeManySaleUnits(t *testing.T) {
 	}
 	if occurrences != numSales*unitsPerSale {
 		t.Errorf("got %d occurrences in total, want %d", occurrences, numSales*unitsPerSale)
+	}
+}
+
+// listedDrugsGetter knows only the given codes, like the drugs table: a
+// service on a sale isn't in it.
+type listedDrugsGetter []string
+
+func (g listedDrugsGetter) GetDrugsByVmedisCodes(_ context.Context, codes []string) ([]drug.Drug, error) {
+	var drugs []drug.Drug
+	for _, code := range codes {
+		if slices.Contains(g, code) {
+			drugs = append(drugs, drug.Drug{VmedisCode: code, Name: "Drug " + code})
+		}
+	}
+	return drugs, nil
+}
+
+// TestGetSoldDrugsNotInDrugs checks that sale lines whose drug isn't in the
+// drugs table can be told apart with saleLineNames, and that the response
+// without it stays as it was.
+func TestGetSoldDrugsNotInDrugs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db, err := database.SqliteDB(t.TempDir() + "/test.db")
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+
+	day := time.Date(2026, 11, 12, 10, 0, 0, 0, time.Local)
+	sales := []models.Sale{
+		{InvoiceNumber: "PJ1", SoldAt: day, SaleUnits: []models.SaleUnit{
+			{IDInSale: 1, DrugCode: "A", DrugName: "Drug A", Total: 100},
+			{IDInSale: 2, DrugCode: "SVC", DrugName: "Service B", Total: 50},
+			{IDInSale: 3, DrugCode: "SVC", DrugName: "Service A", Total: 50},
+			{IDInSale: 4, DrugCode: "", DrugName: "No code", Total: 0},
+		}},
+		{InvoiceNumber: "PJ2", SoldAt: day, SaleUnits: []models.SaleUnit{
+			{IDInSale: 1, DrugCode: "SVC", DrugName: "Service A", Total: 50},
+			{IDInSale: 2, DrugCode: "BARE", Total: 5},
+		}},
+		// Outside the time range.
+		{InvoiceNumber: "PJ3", SoldAt: day.AddDate(0, 0, -2), SaleUnits: []models.SaleUnit{
+			{IDInSale: 1, DrugCode: "SVC", DrugName: "Old name", Total: 9},
+		}},
+	}
+	if err := db.Create(&sales).Error; err != nil {
+		t.Fatalf("create sales: %v", err)
+	}
+
+	router := gin.New()
+	router.GET("/sales/drugs", NewApiHandler(NewService(db, nil, listedDrugsGetter{"A"}, nil)).GetSoldDrugs)
+	get := func(query string) (int, []map[string]any) {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", "/sales/drugs?date=2026-11-12"+query, nil))
+		var res struct {
+			Drugs []map[string]any `json:"drugs"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &res)
+		return w.Code, res.Drugs
+	}
+
+	status, rows := get("&saleLineNames=true")
+	if status != 200 || len(rows) != 4 {
+		t.Fatalf("got %d with %d rows, want 200 with 4", status, len(rows))
+	}
+	got := map[string]string{}
+	for _, row := range rows {
+		if d := row["drug"].(map[string]any); d["vmedisCode"] == "A" {
+			if row["saleLine"] != nil {
+				t.Errorf("a drug in the drugs table has saleLine %v", row["saleLine"])
+			}
+			continue
+		}
+		line, ok := row["saleLine"].(map[string]any)
+		if !ok {
+			t.Fatalf("no saleLine in %v", row)
+		}
+		got[line["drugCode"].(string)] = fmt.Sprint(line["drugNames"], row["occurrences"], row["totalAmount"])
+	}
+	want := map[string]string{"SVC": "[Service A Service B] 3 150", "": "[No code] 1 0", "BARE": "[] 1 5"}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	status, rows = get("")
+	if status != 200 || len(rows) != 4 {
+		t.Fatalf("without saleLineNames: got %d with %d rows, want 200 with 4", status, len(rows))
+	}
+	for _, row := range rows {
+		if len(row) != 3 {
+			t.Errorf("without saleLineNames the row has other fields: %v", row)
+		}
+	}
+
+	if status, _ = get("&saleLineNames=x"); status != 400 {
+		t.Errorf("saleLineNames=x: got %d, want 400", status)
 	}
 }
