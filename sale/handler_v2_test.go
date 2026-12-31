@@ -152,7 +152,7 @@ func setupRouterAndDB(t *testing.T, sales []models.Sale) (*gin.Engine, *gorm.DB)
 	if err != nil {
 		t.Fatalf("open database: %s", err)
 	}
-	if err := db.AutoMigrate(&models.Sale{}, &models.SaleUnit{}); err != nil {
+	if err := db.AutoMigrate(&models.Sale{}, &models.SaleUnit{}, &models.SaleReturn{}, &models.SaleReturnUnit{}); err != nil {
 		t.Fatalf("migrate database: %s", err)
 	}
 	if len(sales) > 0 {

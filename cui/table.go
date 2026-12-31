@@ -15,7 +15,24 @@ type Table struct {
 type Row struct {
 	ID      string   `json:"id"`
 	Columns []string `json:"columns"`
+	// Badges mark the row, e.g. a returned invoice. Omitted when none.
+	Badges []Badge `json:"badges,omitempty"`
 }
+
+// Badge is a short mark on a row.
+type Badge struct {
+	Label string    `json:"label"`
+	Tone  BadgeTone `json:"tone"`
+}
+
+// BadgeTone tells how a badge is coloured.
+type BadgeTone string
+
+const (
+	BadgeNeutral BadgeTone = "neutral"
+	BadgeWarning BadgeTone = "warning"
+	BadgeDanger  BadgeTone = "danger"
+)
 
 type Alignment string
 

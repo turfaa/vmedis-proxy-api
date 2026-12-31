@@ -21,6 +21,7 @@ type Dump string
 const (
 	Sales        Dump = "sales"
 	Procurements Dump = "procurements"
+	SaleReturns  Dump = "sale_returns"
 )
 
 // Store keeps the last successful run of each dump in Redis, without expiry.

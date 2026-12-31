@@ -84,12 +84,48 @@ func (h *ApiHandler) GetInvoices(c *gin.Context) {
 		return
 	}
 
+	// Returns made in the dates, filtered alike: the cashier and shift are
+	// the return's, the payment how it was refunded, the salesman the sale's.
+	var returns *returnTotals
+	if h.service.returnsCovered(from) {
+		returnSummaries, err := db.GetReturnSummary(ctx, ReturnFilter{
+			From:     from,
+			Until:    until,
+			Search:   filter.Search,
+			Payments: filter.Payments,
+			Shifts:   filter.Shifts,
+			Cashiers: filter.Cashiers,
+			Salesmen: filter.Salesmen,
+		})
+		if err != nil {
+			gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get sale return summary: %w", err))
+			return
+		}
+
+		t := sumReturnSummaries(returnSummaries)
+		returns = &t
+	}
+
+	// The returns of the listed sales, whenever they were made.
+	saleIDs := make([]int, 0, len(rows))
+	for _, row := range rows {
+		if row.VmedisID != 0 {
+			saleIDs = append(saleIDs, row.VmedisID)
+		}
+	}
+	returnedSales, err := db.GetSaleReturnTotals(ctx, saleIDs)
+	if err != nil {
+		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get the returns of the sale invoices: %w", err))
+		return
+	}
+
 	totals := sumPaymentSummaries(summaries)
 	lastUpdatedAt, stale := h.lastDumps.Freshness(ctx, dumpstatus.Sales, until, salesStaleAfter)
+	coveredSince := h.service.SaleReturnsSince().Format(time.DateOnly)
 
 	c.JSON(200, cui.FilteredList{
-		Summary: invoiceSummaryStats(totals),
-		Table:   invoiceRowsTable(rows, totals),
+		Summary: invoiceSummaryStats(totals, returns),
+		Table:   invoiceRowsTable(rows, totals, returnedSales),
 		Filters: invoiceFilters(options),
 		Pagination: cui.Pagination{
 			Page:     query.Page,
@@ -98,6 +134,7 @@ func (h *ApiHandler) GetInvoices(c *gin.Context) {
 		},
 		LastUpdatedAt: lastUpdatedAt,
 		Stale:         stale,
+		CoveredSince:  &coveredSince,
 	})
 }
 
@@ -109,7 +146,9 @@ func (h *ApiHandler) GetInvoice(c *gin.Context) {
 		return
 	}
 
-	sale, err := h.service.db.GetInvoice(c.Request.Context(), invoiceNumber)
+	ctx := c.Request.Context()
+
+	sale, err := h.service.db.GetInvoice(ctx, invoiceNumber)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(404, gin.H{"error": "invoice not found"})
@@ -120,7 +159,16 @@ func (h *ApiHandler) GetInvoice(c *gin.Context) {
 		return
 	}
 
-	c.JSON(200, invoiceRecord(sale))
+	var returns []models.SaleReturn
+	if sale.VmedisID != 0 {
+		returns, err = h.service.db.GetSaleReturnsOfSale(ctx, sale.VmedisID)
+		if err != nil {
+			gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get the returns of the sale invoice: %w", err))
+			return
+		}
+	}
+
+	c.JSON(200, invoiceRecord(sale, returns))
 }
 
 type invoiceTotals struct {
@@ -172,8 +220,9 @@ func sumPaymentSummaries(summaries []PaymentSummary) invoiceTotals {
 }
 
 // invoiceSummaryStats returns the summary cards. The ones after Non-tunai break
-// it down and add up to it.
-func invoiceSummaryStats(totals invoiceTotals) []cui.Stat {
+// it down and add up to it. returns is nil when the dates start before the
+// returns are covered: their figures are then unknown.
+func invoiceSummaryStats(totals invoiceTotals, returns *returnTotals) []cui.Stat {
 	average := 0.0
 	if totals.count > 0 {
 		average = totals.total / float64(totals.count)
@@ -184,12 +233,23 @@ func invoiceSummaryStats(totals invoiceTotals) []cui.Stat {
 		total: totals.total - totals.cash.total,
 	}
 
+	returnStat := cui.Stat{Label: "Retur", Value: emptyValue, Sub: "data retur belum tersedia"}
+	netStat := cui.Stat{Label: "Penjualan Bersih", Value: emptyValue, Sub: "data retur belum tersedia"}
+	if returns != nil {
+		returnStat.Value = formatDeduction(returns.total)
+		returnStat.Sub = formatReturnCount(returns.count)
+		netStat.Value = money.FormatRupiah(totals.total - returns.total)
+		netStat.Sub = "penjualan − retur"
+	}
+
 	stats := []cui.Stat{
 		{
 			Label: "Total Penjualan",
 			Value: money.FormatRupiah(totals.total),
 			Sub:   formatInvoiceCount(totals.count),
 		},
+		returnStat,
+		netStat,
 		{
 			Label: "Banyak Faktur",
 			Value: strconv.FormatInt(totals.count, 10),
@@ -208,11 +268,17 @@ func invoiceSummaryStats(totals invoiceTotals) []cui.Stat {
 	return stats
 }
 
-func invoiceRowsTable(rows []InvoiceRow, totals invoiceTotals) cui.Table {
+func invoiceRowsTable(rows []InvoiceRow, totals invoiceTotals, returnedSales map[int]SaleReturnTotal) cui.Table {
 	tableRows := make([]cui.Row, len(rows))
 	for i, row := range rows {
+		var badges []cui.Badge
+		if returned, ok := returnedSales[row.VmedisID]; ok && row.VmedisID != 0 {
+			badges = []cui.Badge{returnBadge(row.Total, returned.Total)}
+		}
+
 		tableRows[i] = cui.Row{
-			ID: row.InvoiceNumber,
+			Badges: badges,
+			ID:     row.InvoiceNumber,
 			Columns: []string{
 				time2.FormatShortDateTime(row.SoldAt),
 				row.InvoiceNumber,
@@ -237,6 +303,16 @@ func invoiceRowsTable(rows []InvoiceRow, totals invoiceTotals) cui.Table {
 			cui.AlignLeft, cui.AlignLeft, cui.AlignLeft, cui.AlignRight, cui.AlignRight,
 		},
 	}
+}
+
+// returnBadge marks an invoice with returns: everything came back, or how
+// much did.
+func returnBadge(saleTotal, returnedTotal float64) cui.Badge {
+	if saleTotal > 0 && returnedTotal >= saleTotal-0.5 {
+		return cui.Badge{Label: "Diretur semua", Tone: cui.BadgeDanger}
+	}
+
+	return cui.Badge{Label: "Retur " + money.FormatRupiah(returnedTotal), Tone: cui.BadgeWarning}
 }
 
 func invoiceFilters(options InvoiceFilterOptions) []cui.Filter {
@@ -288,7 +364,7 @@ func ShiftLabel(code string) string {
 	return code
 }
 
-func invoiceRecord(sale models.Sale) cui.Record {
+func invoiceRecord(sale models.Sale, returns []models.SaleReturn) cui.Record {
 	var (
 		subtotal       float64
 		tuslahEmbalase float64
@@ -345,6 +421,26 @@ func invoiceRecord(sale models.Sale) cui.Record {
 		Emphasis: true,
 	})
 
+	var sections []cui.RecordSection
+	var links []cui.Link
+	if len(returns) > 0 {
+		var returned float64
+		for _, r := range returns {
+			returned += r.Total
+			sections = append(sections, returnSection(r))
+			links = append(links, cui.Link{
+				Label: "Retur " + time2.FormatShortDateTime(r.ReturnedAt),
+				Kind:  cui.LinkSaleReturn,
+				ID:    strconv.Itoa(r.VmedisID),
+			})
+		}
+
+		totals = append(totals,
+			cui.LabeledValue{Label: "Retur", Value: formatDeduction(returned)},
+			cui.LabeledValue{Label: "Setelah retur", Value: money.FormatRupiah(sale.Total - returned), Emphasis: true},
+		)
+	}
+
 	return cui.Record{
 		ID:    sale.InvoiceNumber,
 		Title: "Faktur Penjualan " + sale.InvoiceNumber,
@@ -366,7 +462,9 @@ func invoiceRecord(sale models.Sale) cui.Record {
 				cui.AlignRight, cui.AlignRight, cui.AlignRight, cui.AlignRight,
 			},
 		},
-		Totals: totals,
+		Totals:  totals,
+		Links:   links,
+		Returns: sections,
 	}
 }
 

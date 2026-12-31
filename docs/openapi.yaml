@@ -649,6 +649,119 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/sales/returns/dump:
+    get:
+      operationId: getSaleReturnsDump
+      tags: [Sales]
+      summary: Get the status of the on-demand sale returns dump
+      description: Like `GET /api/v1/sales/dump`, for sale returns. Requires the `admin` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: No dump is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '202':
+          description: A dump is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: dumpSaleReturns
+      tags: [Sales]
+      summary: Dump the sale returns of some dates from Vmedis now
+      description: |
+        Makes the stored returns made from `from` to `until` (today when not
+        given) match Vmedis, in the background: new ones are added, changed
+        ones updated, and those Vmedis no longer has deleted. When Vmedis
+        lists a different number of returns than it counts, even after
+        asking again, nothing is changed and the run fails. Runs like `POST
+        /api/v1/sales/dump`: 202 while it runs, joined by requests it covers,
+        409 for other dates, 200 when the same dates were dumped less than a
+        minute ago. Requires the `admin` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DateQuery'
+        - $ref: '#/components/parameters/FromQuery'
+        - $ref: '#/components/parameters/UntilQuery'
+        - $ref: '#/components/parameters/ToQuery'
+      responses:
+        '200':
+          description: The dates were dumped less than a minute ago; nothing started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '202':
+          description: A dump is running (just started, or joined).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A dump over other dates is running (or being stopped).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: stopSaleReturnsDump
+      tags: [Sales]
+      summary: Stop the running on-demand sale returns dump
+      description: Like `DELETE /api/v1/sales/dump`, for sale returns. Requires the `admin` role.
+      security:
+        - EmailAuth: []
+      responses:
+        '200':
+          description: No dump is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '202':
+          description: The dump is stopping; poll `GET /api/v1/sales/returns/dump`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DumpRunStatus'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: The dump status store is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/v1/procurements/dump:
     get:
       operationId: getProcurementsDump
@@ -1621,10 +1734,18 @@ paths:
       description: |
         Lists the sale invoices sold in the given time range (whole days,
         defaults to today), newest first, one page at a time. The summary
-        (Total Penjualan, Banyak Faktur, Tunai, Non-tunai, then Non-tunai
-        split into Kartu (EDC + transfer), Kredit and, only when there are
-        any, Non-tunai lainnya), the table footer and the pagination total
-        cover every matching invoice, not only the page. Filter options are the distinct values of the whole range.
+        (Total Penjualan, Retur, Penjualan Bersih, Banyak Faktur, Tunai,
+        Non-tunai, then Non-tunai split into Kartu (EDC + transfer), Kredit
+        and, only when there are any, Non-tunai lainnya), the table footer
+        and the pagination total cover every matching invoice, not only the
+        page. Retur is the returns *made* in the range, filtered alike (the
+        cashier and shift are the return's, the payment how it was refunded,
+        the salesman the sale's, and `q` matches the invoice, patient, doctor
+        or a returned drug); Penjualan Bersih is Total Penjualan minus Retur.
+        Both are `—` when the range starts before `coveredSince`. A row whose
+        invoice has returns, whenever made, has a badge: `Retur Rp …`, or
+        `Diretur semua` when they add up to the invoice total. Filter options
+        are the distinct values of the whole range.
         `q` matches the invoice number, patient or doctor (partial,
         case-insensitive), or the name (partial) or code (exact) of a drug in
         the invoice. `stale` is true when the range includes today and the
@@ -1697,7 +1818,9 @@ paths:
       summary: Get a sale invoice
       description: |
         Returns one invoice with its lines and a breakdown of its total that
-        always adds up to the invoice total. The invoice number is matched as
+        always adds up to the invoice total. An invoice with returns, whenever
+        made, lists them in `returns` and `links`, and its totals end with
+        `Retur` and `Setelah retur`. The invoice number is matched as
         the rest of the path, so a number containing `/` works either
         URL-encoded or as is. Requires the `admin` role. Responses are cached
         for one minute.
@@ -1712,6 +1835,107 @@ paths:
       responses:
         '200':
           description: The invoice.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v2/sales/returns:
+    get:
+      operationId: getSaleReturns
+      tags: [Sales]
+      summary: List sale returns
+      description: |
+        Lists the sale returns (retur penjualan) *made* in the given time
+        range (whole days, defaults to today), newest first, one page at a
+        time; a return can be made days after its sale. Row ids are the
+        returns' Vmedis ids. The summary (Total Retur, Dikembalikan Tunai,
+        Dikembalikan Non-tunai), the footer and the pagination total cover
+        every matching return. `q` matches the sale's invoice number, the
+        patient or doctor (partial, case-insensitive), or the name (partial)
+        or code (exact) of a returned drug. Returns are copied from Vmedis
+        since `coveredSince`; `stale` is true when the range includes today
+        and the last successful returns dump is more than an hour old.
+        Requires the `admin` role. Responses are cached for one minute.
+      security:
+        - EmailAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DateQuery'
+        - $ref: '#/components/parameters/FromQuery'
+        - $ref: '#/components/parameters/UntilQuery'
+        - $ref: '#/components/parameters/ToQuery'
+        - $ref: '#/components/parameters/ListSearchQuery'
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+        - name: payment
+          in: query
+          description: How the money was given back, e.g. `TUNAI`. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: shift
+          in: query
+          description: The return's Vmedis shift code. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: cashier
+          in: query
+          description: The return's cashier username. Repeat to select several; omit for all.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: One page of the matching returns, with totals over all of them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FilteredList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v2/sales/returns/{id}:
+    get:
+      operationId: getSaleReturn
+      tags: [Sales]
+      summary: Get a sale return
+      description: |
+        Returns one sale return, by its Vmedis id, with its lines and the
+        breakdown of its total. Line totals are quantity × price − discount:
+        Vmedis doesn't give the sale's tuslah and embalase back. `links`
+        points to the sale. Requires the `admin` role. Responses are cached
+        for one minute.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The return.
           content:
             application/json:
               schema:
@@ -4622,6 +4846,21 @@ components:
           type: array
           items:
             type: string
+        badges:
+          type: array
+          description: Short marks on the row, e.g. a returned invoice. Omitted when none.
+          items:
+            $ref: '#/components/schemas/Badge'
+
+    Badge:
+      type: object
+      properties:
+        label:
+          type: string
+          description: e.g. `Retur Rp 12.000` or `Diretur semua`.
+        tone:
+          type: string
+          enum: [neutral, warning, danger]
 
     Form:
       type: object
@@ -4695,6 +4934,14 @@ components:
           description: |
             True when the list covers today and the last dump is older than
             expected, so recent records may be missing.
+        coveredSince:
+          type: string
+          format: date
+          description: |
+            The first date the list's data, or some of its figures, exist
+            for, e.g. `2026-01-01` for sale returns. A range starting earlier
+            misses records; the figures that need them show `—`. Omitted when
+            the data has no such start.
 
     Stat:
       type: object
@@ -4758,6 +5005,54 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LabeledValue'
+        links:
+          type: array
+          description: Related records, e.g. the sale a return came from. Omitted when none.
+          items:
+            $ref: '#/components/schemas/RecordLink'
+        returns:
+          type: array
+          description: |
+            The records that took something back from this one, e.g. the
+            returns of a sale invoice whenever they were made, oldest first.
+            Omitted when none.
+          items:
+            $ref: '#/components/schemas/RecordSection'
+
+    RecordSection:
+      type: object
+      description: A record shown inside another, e.g. a return in its sale invoice.
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        meta:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabeledValue'
+        items:
+          $ref: '#/components/schemas/Table'
+        totals:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabeledValue'
+
+    RecordLink:
+      type: object
+      description: A link to another record.
+      properties:
+        label:
+          type: string
+        kind:
+          type: string
+          enum: [sale-invoice, sale-return]
+          description: |
+            What is linked to: `sale-invoice` is an id for
+            `GET /api/v2/sales/invoices/{invoice_number}`, `sale-return` one
+            for `GET /api/v2/sales/returns/{id}`.
+        id:
+          type: string
 
     LabeledValue:
       type: object

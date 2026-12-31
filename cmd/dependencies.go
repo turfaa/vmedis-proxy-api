@@ -318,7 +318,7 @@ func getSaleService() *sale.Service {
 		getVmedisV2Client(),
 		getDrugService(),
 		getDrugRefreshQueue(),
-	).WithLastDumps(getDumpStatusStore())
+	).WithLastDumps(getDumpStatusStore()).WithSaleReturnsSince(getSaleReturnsSince())
 
 	if !saleService.CompareAndSwap(nil, newService) {
 		return saleService.Load()
@@ -711,6 +711,23 @@ func getJournalHandler() *journal.ApiHandler {
 	}
 
 	return newHandler
+}
+
+// getSaleReturnsSince is the first date whose sale returns are in the DB
+// (config sale_returns.since, YYYY-MM-DD; sale.DefaultSaleReturnsSince when
+// not set). Return figures of a range starting earlier are unknown.
+func getSaleReturnsSince() time.Time {
+	value := viper.GetString("sale_returns.since")
+	if value == "" {
+		return sale.DefaultSaleReturnsSince
+	}
+
+	since, err := time.ParseInLocation(time.DateOnly, value, time.Local)
+	if err != nil {
+		log.Fatalf("invalid sale_returns.since %q: %s", value, err)
+	}
+
+	return since
 }
 
 func getDumpStatusStore() *dumpstatus.Store {

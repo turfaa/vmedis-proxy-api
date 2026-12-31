@@ -28,6 +28,11 @@ type Service struct {
 	lastDumps *dumpstatus.Store
 	// dumpSales replaces the Vmedis dump of dumpSalesOnRequest in tests.
 	dumpSales func(ctx context.Context, from time.Time, until time.Time) error
+	// getSaleReturns replaces the Vmedis client's in tests.
+	getSaleReturns func(ctx context.Context, from time.Time, until time.Time) ([]vmedisv2.SaleReturn, vmedisv2.SaleReturnsCount, error)
+	// saleReturnsSince is the first date whose returns are in the DB; zero
+	// means DefaultSaleReturnsSince.
+	saleReturnsSince time.Time
 }
 
 func (s *Service) GetSalesBetweenTime(ctx context.Context, from time.Time, to time.Time) ([]Sale, error) {

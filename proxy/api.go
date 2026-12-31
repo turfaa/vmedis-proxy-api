@@ -130,6 +130,15 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				saleLines.POST("/dump", s.saleHandler.DumpSales)
 				saleLines.DELETE("/dump", s.saleHandler.StopSalesDump)
 			}
+
+			// On-demand dump of the sale returns of some dates, for the
+			// Retur Penjualan page. Returns carry patient names: admins only.
+			saleReturns := sales.Group("/returns", auth.AllowedRoles(auth.RoleAdmin))
+			{
+				saleReturns.GET("/dump", s.saleHandler.GetSaleReturnsDump)
+				saleReturns.POST("/dump", s.saleHandler.DumpSaleReturns)
+				saleReturns.DELETE("/dump", s.saleHandler.StopSaleReturnsDump)
+			}
 		}
 
 		procurementsHandlers := v1.Group("/procurements")
@@ -351,6 +360,20 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				auth.AllowedRoles(auth.RoleAdmin),
 				cacheByRequestURI(store, time.Minute),
 				s.saleHandler.GetInvoice,
+			)
+
+			sales.GET(
+				"/returns",
+				auth.AllowedRoles(auth.RoleAdmin),
+				cacheByRequestURI(store, time.Minute),
+				s.saleHandler.GetReturns,
+			)
+
+			sales.GET(
+				"/returns/:id",
+				auth.AllowedRoles(auth.RoleAdmin),
+				cacheByRequestURI(store, time.Minute),
+				s.saleHandler.GetReturn,
 			)
 		}
 

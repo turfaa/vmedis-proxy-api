@@ -33,6 +33,11 @@ email:
 
 stock_opname_start_date: "2024-03-07"
 
+# The first date whose sale returns were copied from Vmedis. Return and net
+# figures of a range starting earlier show "—". Defaults to 2026-01-01.
+sale_returns:
+  since: "2026-01-01"
+
 consumer_concurrency: 10
 # The pharmacy details printed on purchase orders (surat pesanan). Purchase
 # orders are disabled (their endpoints respond with 503) while all of these

@@ -26,6 +26,24 @@ func DumpSalesBetweenDatesFromVmedisToDB(
 	}
 }
 
+// DumpSaleReturnsBetweenDatesFromVmedisToDB makes the stored returns made
+// between the dates match Vmedis's.
+func DumpSaleReturnsBetweenDatesFromVmedisToDB(
+	ctx context.Context,
+	startDate time.Time,
+	endDate time.Time,
+	db *gorm.DB,
+	vmedisClient *vmedisv2.Client,
+	drugsGetter DrugsGetter,
+	drugQueue DrugRefreshQueue,
+) {
+	service := NewService(db, vmedisClient, drugsGetter, drugQueue)
+
+	if err := service.DumpSaleReturnsBetweenDatesFromVmedisToDB(ctx, startDate, endDate); err != nil {
+		log.Fatalf("DumpSaleReturnsBetweenDatesFromVmedisToDB: %s", err)
+	}
+}
+
 func ReconcileSalesBetweenDatesWithVmedis(
 	ctx context.Context,
 	startDate time.Time,

@@ -93,6 +93,8 @@ func AutoMigrate(db *gorm.DB) error {
 		models.DrugStock{},
 		models.Sale{},
 		models.SaleUnit{},
+		models.SaleReturn{},
+		models.SaleReturnUnit{},
 		models.StockOpname{},
 		models.User{},
 		models.InvoiceCalculator{},

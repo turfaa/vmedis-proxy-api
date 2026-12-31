@@ -52,7 +52,7 @@ func setupInvoiceRouter(t *testing.T, sales []models.Sale, role auth.Role) (*gin
 	if err != nil {
 		t.Fatalf("open database: %s", err)
 	}
-	if err := db.AutoMigrate(&models.Sale{}, &models.SaleUnit{}); err != nil {
+	if err := db.AutoMigrate(&models.Sale{}, &models.SaleUnit{}, &models.SaleReturn{}, &models.SaleReturnUnit{}); err != nil {
 		t.Fatalf("migrate database: %s", err)
 	}
 	if len(sales) > 0 {
@@ -131,6 +131,8 @@ func TestGetSaleInvoices(t *testing.T) {
 
 	assertStats(t, list.Summary, []cui.Stat{
 		{Label: "Total Penjualan", Value: "Rp 205.000", Sub: "4 faktur"},
+		{Label: "Retur", Value: "Rp 0", Sub: "0 retur"},
+		{Label: "Penjualan Bersih", Value: "Rp 205.000", Sub: "penjualan − retur"},
 		{Label: "Banyak Faktur", Value: "4", Sub: "rata-rata Rp 51.250 / faktur"},
 		{Label: "Tunai", Value: "Rp 70.000", Sub: "2 faktur"},
 		{Label: "Non-tunai", Value: "Rp 135.000", Sub: "2 faktur"},
@@ -166,14 +168,14 @@ func TestGetSaleInvoicesNonCashBreakdown(t *testing.T) {
 		invoiceSale("PJ4", "2026-12-09 16:45", "KREDIT", "", "citra", "", "", "", 100_000),
 	}, auth.RoleAdmin)
 
-	assertStats(t, getInvoiceList(t, router, "").Summary[2:], []cui.Stat{
+	assertStats(t, getInvoiceList(t, router, "").Summary[4:], []cui.Stat{
 		{Label: "Tunai", Value: "Rp 20.000", Sub: "1 faktur"},
 		{Label: "Non-tunai", Value: "Rp 185.000", Sub: "3 faktur"},
 		{Label: "Kartu (EDC + transfer)", Value: "Rp 85.000", Sub: "2 faktur"},
 		{Label: "Kredit", Value: "Rp 100.000", Sub: "1 faktur"},
 	})
 
-	assertStats(t, getInvoiceList(t, router, "&cashier=andi").Summary[2:], []cui.Stat{
+	assertStats(t, getInvoiceList(t, router, "&cashier=andi").Summary[4:], []cui.Stat{
 		{Label: "Tunai", Value: "Rp 20.000", Sub: "1 faktur"},
 		{Label: "Non-tunai", Value: "Rp 35.000", Sub: "1 faktur"},
 		{Label: "Kartu (EDC + transfer)", Value: "Rp 35.000", Sub: "1 faktur"},
