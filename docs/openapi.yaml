@@ -1600,6 +1600,56 @@ paths:
         '502':
           $ref: '#/components/responses/JournalBadGateway'
 
+  /api/v1/vmedis/ledger-entries:
+    get:
+      operationId: listLedgerEntries
+      tags: [Journal Entries]
+      summary: List the journal entries of one account
+      description: |
+        Returns every active journal entry of one account in a period, oldest
+        first, read live from Vmedis (the call of its Laporan Buku Besar page).
+        Never cached, under the shared Vmedis rate limit. An entry Vmedis
+        returns in an unreadable form fails the request, so the sum of the
+        entries is never silently wrong. Requires the `admin` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: accountCode
+          in: query
+          required: true
+          description: The exact account code (akkode).
+          schema:
+            type: string
+            pattern: '^[0-9]{1,20}$'
+            example: '171001'
+        - name: from
+          in: query
+          required: true
+          description: The first day, in Asia/Jakarta.
+          schema:
+            type: string
+            format: date
+        - name: until
+          in: query
+          required: true
+          description: The last day, in Asia/Jakarta, at most 366 days from `from`, both included.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEntriesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/JournalBadGateway'
+
   /api/v1/users/login:
     post:
       operationId: loginUser
@@ -3613,6 +3663,36 @@ components:
               username:
                 type: string
                 description: The Vmedis user the entry is recorded under.
+
+    LedgerEntriesResponse:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          description: Oldest first.
+          items:
+            type: object
+            required: [voucherNo, time, description, username, debit, credit]
+            properties:
+              voucherNo:
+                type: string
+                description: The No. Bukti.
+              time:
+                type: string
+                format: date-time
+              description:
+                type: string
+                description: The keterangan.
+              username:
+                type: string
+                description: The petugas, the Vmedis user the entry is recorded under.
+              debit:
+                type: string
+                description: A decimal string, "0" on a credit.
+              credit:
+                type: string
+                description: A decimal string, "0" on a debit.
 
     JournalSearchEntry:
       type: object

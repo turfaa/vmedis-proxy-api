@@ -108,3 +108,31 @@ type EntryDetail struct {
 	// Lines are the entry's debit and credit lines, one per account.
 	Lines []Line `json:"lines"`
 }
+
+// LedgerRequest lists the journal entries of one account.
+type LedgerRequest struct {
+	// AccountCode is the exact account code (akkode), e.g. 171001.
+	AccountCode string
+	// From and Until are the first and last dates, YYYY-MM-DD, at most
+	// MaxSearchDays apart.
+	From  string
+	Until string
+}
+
+// LedgerEntry is a journal entry's side on one account.
+type LedgerEntry struct {
+	// VoucherNo is the vmedis No. Bukti.
+	VoucherNo   string    `json:"voucherNo"`
+	Time        time.Time `json:"time"`
+	Description string    `json:"description"`
+	Username    string    `json:"username"`
+	// Debit and Credit are decimal strings.
+	Debit  string `json:"debit"`
+	Credit string `json:"credit"`
+}
+
+// LedgerResponse is every active entry of the account in the period, oldest
+// first.
+type LedgerResponse struct {
+	Entries []LedgerEntry `json:"entries"`
+}

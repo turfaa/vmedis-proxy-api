@@ -127,19 +127,9 @@ func (s *Service) Get(ctx context.Context, id int) (res EntryDetail, err error) 
 }
 
 func (s *Service) parseSearch(ctx context.Context, req SearchRequest) (vmedisv2.JournalSearch, error) {
-	from, err := parseSearchDate("from", req.From)
+	from, until, err := parsePeriod(req.From, req.Until)
 	if err != nil {
 		return vmedisv2.JournalSearch{}, err
-	}
-	until, err := parseSearchDate("until", req.Until)
-	if err != nil {
-		return vmedisv2.JournalSearch{}, err
-	}
-	if until.Before(from) {
-		return vmedisv2.JournalSearch{}, &ValidationError{Message: "until tidak boleh sebelum from"}
-	}
-	if days := int(until.Sub(from).Hours()/24+0.5) + 1; days > MaxSearchDays {
-		return vmedisv2.JournalSearch{}, &ValidationError{Message: fmt.Sprintf("periode paling lama %d hari, diminta %d hari", MaxSearchDays, days)}
 	}
 
 	status, ok := vmedisStatuses[strings.ToLower(strings.TrimSpace(req.Status))]
@@ -184,6 +174,26 @@ func (s *Service) journalUserID(ctx context.Context, username string) (int, erro
 	}
 
 	return 0, &ValidationError{Message: fmt.Sprintf("petugas %q tidak ada di vmedis", username)}
+}
+
+// parsePeriod parses a period's first and last dates, at most MaxSearchDays
+// apart.
+func parsePeriod(fromStr, untilStr string) (from, until time.Time, err error) {
+	from, err = parseSearchDate("from", fromStr)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	until, err = parseSearchDate("until", untilStr)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if until.Before(from) {
+		return time.Time{}, time.Time{}, &ValidationError{Message: "until tidak boleh sebelum from"}
+	}
+	if days := int(until.Sub(from).Hours()/24+0.5) + 1; days > MaxSearchDays {
+		return time.Time{}, time.Time{}, &ValidationError{Message: fmt.Sprintf("periode paling lama %d hari, diminta %d hari", MaxSearchDays, days)}
+	}
+	return from, until, nil
 }
 
 func parseSearchDate(name, s string) (time.Time, error) {

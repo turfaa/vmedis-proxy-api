@@ -65,6 +65,7 @@ type vmedisClient interface {
 	ListJournalEntries(ctx context.Context, search vmedisv2.JournalSearch, offset, limit int) ([]vmedisv2.JournalEntry, error)
 	ListJournalUsers(ctx context.Context) ([]vmedisv2.JournalUser, error)
 	GetJournalEntry(ctx context.Context, id int) (vmedisv2.JournalEntryDetail, error)
+	ListLedgerEntries(ctx context.Context, accountCode string, from, until time.Time) ([]vmedisv2.LedgerEntry, error)
 }
 
 type requestStore interface {

@@ -33,6 +33,11 @@ type fakeVmedis struct {
 	users    []vmedisv2.JournalUser
 	searches []vmedisv2.JournalSearch
 	details  map[int]vmedisv2.JournalEntryDetail
+
+	ledger                  []vmedisv2.LedgerEntry
+	ledgerErr               error
+	ledgerAccount           string
+	ledgerFrom, ledgerUntil time.Time
 }
 
 func (f *fakeVmedis) ListJournalAccounts(context.Context) ([]vmedisv2.JournalAccount, error) {

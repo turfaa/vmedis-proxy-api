@@ -1,0 +1,91 @@
+{
+  "targetUrl": "laporan-buku-besar/index",
+  "targetVersion": "apivi",
+  "targetOptions": {
+    "method": "POST"
+  },
+  "request": {
+    "a": "v0000",
+    "login_a": "v0000",
+    "reg": "ab12",
+    "mn_jenis": 1,
+    "app_jenis": 1,
+    "custom136": 0,
+    "cari": 4,
+    "tanggalawal": "01 Nov 2026",
+    "tanggalakhir": "30 Nov 2026",
+    "tglAwal": "01 Nov 2026",
+    "tglAkhir": "30 Nov 2026",
+    "akkode": "171001",
+    "akkelompok": "",
+    "akpos": "",
+    "aknama": "",
+    "username": "",
+    "jrlno": "",
+    "jrlketerangan": "",
+    "jsid": "",
+    "akarus_kas_masuk": "",
+    "akarus_kas_keluar": "",
+    "sorting": "",
+    "limit": 200,
+    "offset": 0
+  },
+  "response": {
+    "success": true,
+    "data": [
+      {
+        "akarus_kas_keluar": "0",
+        "akarus_kas_masuk": "0",
+        "akkelompok": "Aset / Harta",
+        "akkode": "171001",
+        "aknama": "Piutang Pegawai",
+        "akpos": "Piutang Lain-Lain",
+        "aktipe": "D",
+        "djdebit": 500000,
+        "djkredit": 0,
+        "jrlaktif": 3,
+        "jrlketerangan": "KASBON BUDI 17 NOVEMBER 2026",
+        "jrlno": "JRLM2611170006",
+        "jrltanggal": "2026-11-17 20:22:20",
+        "jsid": 0,
+        "username": "kasir"
+      },
+      {
+        "akkelompok": "Aset / Harta",
+        "akkode": "1710011",
+        "aknama": "Piutang Lain",
+        "djdebit": 999,
+        "djkredit": 0,
+        "jrlaktif": 1,
+        "jrlketerangan": "Akun lain yang kodenya memuat 171001",
+        "jrlno": "JRLM2611180001",
+        "jrltanggal": "2026-11-18 08:00:00",
+        "username": "kasir"
+      },
+      {
+        "akkelompok": "Aset / Harta",
+        "akkode": "171001",
+        "aknama": "Piutang Pegawai",
+        "djdebit": 70000,
+        "djkredit": 0,
+        "jrlaktif": 0,
+        "jrlketerangan": "Kasbon batal",
+        "jrlno": "JRLM2611190001",
+        "jrltanggal": "2026-11-19 08:00:00",
+        "username": "kasir"
+      },
+      {
+        "akkelompok": "Aset / Harta",
+        "akkode": "171001",
+        "aknama": "Piutang Pegawai",
+        "djdebit": "0.00",
+        "djkredit": "500000.00",
+        "jrlaktif": 1,
+        "jrlketerangan": "Pelunasan Utang kasbon - Budi Contoh November 2026",
+        "jrlno": "JRLM2611300016",
+        "jrltanggal": "2026-11-30 06:00:00",
+        "username": "admin"
+      }
+    ]
+  }
+}

@@ -301,6 +301,14 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 			journalEntries.POST("", s.journalHandler.Create)
 		}
 
+		// One account's journal entries, e.g. the employee receivables HRIS
+		// deducts from salaries. Never cached: balances are summed from it.
+		v1.GET(
+			"/vmedis/ledger-entries",
+			auth.AllowedRoles(auth.RoleAdmin),
+			s.journalHandler.Ledger,
+		)
+
 		users := v1.Group("/users")
 		{
 			users.POST(
