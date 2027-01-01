@@ -61,8 +61,8 @@ var specialEndpoints = []specialEndpoint{
 	},
 }
 
-// reviewed are the endpoints whose class was checked by hand (rule 3). Add a
-// harmless endpoint that rule 5 catches here once checked.
+// reviewed are the endpoints the proxy uses, whose class was checked by hand
+// (rule 3). One it doesn't use goes in reviewedUnused.
 var reviewed = map[string]string{
 	// Used by the proxy: reads.
 	"aplaporangantishift/index":                             ClassRead,
@@ -92,6 +92,15 @@ var reviewed = map[string]string{
 	"jurnal/create":   ClassNeedsApproval,
 	"jurnal/delete":   ClassNeedsApproval,
 	"jurnal/get-kode": ClassNeedsApproval,
+}
+
+// reviewedUnused are endpoints the proxy doesn't use, whose class was checked
+// by hand (rule 3). Add a harmless endpoint that rule 5 or 7 catches here
+// once checked.
+var reviewedUnused = map[string]string{
+	// The profit and loss report (/apt-lap-laba-rugi-v2): its page only reads
+	// it, with GET.
+	"lap-laba-rugi-v2/get-laba-rugi": ClassRead,
 }
 
 // changeWords are parts of an action that suggest it changes data (rule 5).
@@ -128,7 +137,11 @@ func Classify(endpoint string, known bool) (Classification, error) {
 	}
 
 	// Rule 3.
-	if class, ok := reviewed[endpoint]; ok {
+	class, ok := reviewed[endpoint]
+	if !ok {
+		class, ok = reviewedUnused[endpoint]
+	}
+	if ok {
 		return Classification{Class: class, Reason: "rule 3: reviewed by hand"}, nil
 	}
 

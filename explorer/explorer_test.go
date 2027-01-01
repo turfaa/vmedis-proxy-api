@@ -494,9 +494,19 @@ func TestApprovedCallOutcomes(t *testing.T) {
 		t.Fatalf("unknown: %d %s", w.Code, w.Body)
 	}
 
+	// A server error that says why: still unknown, but its message is shown,
+	// without secrets.
+	e.caller.err = &vmedisv2.UnknownOutcomeError{Status: 500, Message: "bulan wajib diisi, key " + secretKey + " " + secretToken}
+	w = do(r, http.MethodPost, "/approved-calls", `{"endpoint":"jurnal/delete"}`, "Idempotency-Key", "k2b")
+	if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), `"status":"unknown"`) ||
+		!strings.Contains(w.Body.String(), "HTTP 500") || !strings.Contains(w.Body.String(), "bulan wajib diisi") {
+		t.Fatalf("server error: %d %s", w.Code, w.Body)
+	}
+	assertNoSecrets(t, w.Body.String())
+
 	// Never retried, even after an unknown outcome.
 	w = do(r, http.MethodPost, "/approved-calls", `{"endpoint":"jurnal/delete"}`, "Idempotency-Key", "k2")
-	if !strings.Contains(w.Body.String(), `"replayed":true`) || e.caller.calls.Load() != 2 {
+	if !strings.Contains(w.Body.String(), `"replayed":true`) || e.caller.calls.Load() != 3 {
 		t.Fatalf("replay of unknown: %s, %d calls", w.Body, e.caller.calls.Load())
 	}
 

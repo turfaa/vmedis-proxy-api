@@ -659,7 +659,10 @@ func (s *Service) RunApproved(ctx context.Context, approvalID, email string, req
 
 	raw, callErr := s.caller.CallRaw(callCtx, req.Endpoint, params, vmedisv2.RawOptions{MaxBytes: maxAnswerBytes})
 
-	var rejected *vmedisv2.RejectedError
+	var (
+		rejected *vmedisv2.RejectedError
+		unknown  *vmedisv2.UnknownOutcomeError
+	)
 	switch {
 	case callErr == nil:
 		res = ApprovedResult{Status: CallSucceeded}
@@ -677,6 +680,10 @@ func (s *Service) RunApproved(ctx context.Context, approvalID, email string, req
 		res = ApprovedResult{Status: CallUnknown, Error: "vmedis answered with more than 8 MB, which wasn't read, so whether the call went through isn't known"}
 	case errors.As(callErr, &rejected):
 		res = ApprovedResult{Status: CallFailed, Error: s.redact.text(rejected.Message)}
+	case errors.As(callErr, &unknown):
+		// Vmedis says why it failed, but may have acted first. Its message
+		// goes in the answer only, never in a log line or span.
+		res = ApprovedResult{Status: CallUnknown, Error: "vmedis didn't confirm the call: " + unknown.Error() + ": " + s.redact.code(unknown.Message)}
 	default:
 		res = ApprovedResult{Status: CallUnknown, Error: "vmedis didn't confirm the call: " + s.redact.code(callErr.Error())}
 	}

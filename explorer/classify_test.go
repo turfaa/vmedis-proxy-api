@@ -35,6 +35,10 @@ func TestClassify(t *testing.T) {
 		{"jurnal/delete", false, ClassNeedsApproval, "rule 3", false},
 		{"jurnal/get-kode", false, ClassNeedsApproval, "rule 3", false},
 
+		// Reviewed by hand, but not used by the proxy.
+		{"lap-laba-rugi-v2/get-laba-rugi", false, ClassRead, "rule 3", false},
+		{"lap-laba-rugi-v2/get-laba-rugi", true, ClassRead, "rule 3", false},
+
 		// Rule 2, whatever the name looks like, and even if reviewed.
 		{"backend-custom/customapiredis", true, ClassNeedsApproval, "rule 2", true},
 		{"backend-custom/customjson", true, ClassNeedsApproval, "rule 2", true},

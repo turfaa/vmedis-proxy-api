@@ -1875,7 +1875,7 @@ paths:
         '502':
           $ref: '#/components/responses/BadGateway'
         '504':
-          description: "Vmedis didn't confirm the call (`unknown`): it may or may not have run. Check in Vmedis; it is never repeated automatically."
+          description: "Vmedis didn't confirm the call (`unknown`): it may or may not have run. Check in Vmedis; it is never repeated automatically. `error` includes Vmedis' own message when it sent one, with tokens hidden."
           content:
             application/json:
               schema:
