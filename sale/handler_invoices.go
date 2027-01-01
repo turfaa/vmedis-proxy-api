@@ -38,8 +38,8 @@ const salesStaleAfter = time.Hour
 // emptyValue is shown in place of a missing value.
 const emptyValue = "—"
 
-// GetInvoices lists the sale invoices sold in a time range, filtered, one
-// page at a time, with totals over every invoice that matches.
+// GetInvoices lists the sale invoices sold in a time range, filtered and
+// sorted, one page at a time, with totals over every invoice that matches.
 func (h *ApiHandler) GetInvoices(c *gin.Context) {
 	from, until, err := time2.GetTimeRangeFromQuery(c)
 	if err != nil {
@@ -48,6 +48,12 @@ func (h *ApiHandler) GetInvoices(c *gin.Context) {
 	}
 
 	query, err := listquery.Parse(c)
+	if err != nil {
+		c.JSON(400, gin.H{"error": fmt.Sprintf("invalid request: %s", err)})
+		return
+	}
+
+	sort, err := ParseInvoiceSort(strings.TrimSpace(c.Query("sort")))
 	if err != nil {
 		c.JSON(400, gin.H{"error": fmt.Sprintf("invalid request: %s", err)})
 		return
@@ -72,7 +78,7 @@ func (h *ApiHandler) GetInvoices(c *gin.Context) {
 		return
 	}
 
-	rows, err := db.GetInvoiceRows(ctx, filter, query.Offset(), query.PageSize)
+	rows, err := db.GetInvoiceRows(ctx, filter, sort, query.Offset(), query.PageSize)
 	if err != nil {
 		gin2.RespondError(c, http.StatusInternalServerError, fmt.Errorf("failed to get sale invoices: %w", err))
 		return

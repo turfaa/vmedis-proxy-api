@@ -29,6 +29,42 @@ type InvoiceFilter struct {
 	Salesmen []string
 }
 
+// InvoiceSort is the order the sale invoices are listed in.
+type InvoiceSort string
+
+const (
+	// InvoiceSortNewest lists the most recent sales first; it is the default.
+	InvoiceSortNewest    InvoiceSort = ""
+	InvoiceSortTotalAsc  InvoiceSort = "total_asc"
+	InvoiceSortTotalDesc InvoiceSort = "total_desc"
+)
+
+// ParseInvoiceSort returns the sort named by a query parameter, empty for the
+// default.
+func ParseInvoiceSort(raw string) (InvoiceSort, error) {
+	switch s := InvoiceSort(raw); s {
+	case InvoiceSortNewest, InvoiceSortTotalAsc, InvoiceSortTotalDesc:
+		return s, nil
+	default:
+		return "", fmt.Errorf("sort must be %s or %s, got %q", InvoiceSortTotalAsc, InvoiceSortTotalDesc, raw)
+	}
+}
+
+// orderBy returns the ORDER BY of the sort. Equal totals are listed most
+// recent first, so that pages never overlap.
+func (s InvoiceSort) orderBy() string {
+	const newest = "sales.sold_at DESC, sales.id DESC"
+
+	switch s {
+	case InvoiceSortTotalAsc:
+		return "sales.total ASC, " + newest
+	case InvoiceSortTotalDesc:
+		return "sales.total DESC, " + newest
+	default:
+		return newest
+	}
+}
+
 // InvoiceRow is a sale on the invoice list, with its number of lines.
 type InvoiceRow struct {
 	models.Sale
@@ -106,8 +142,8 @@ func (d *Database) GetInvoiceSummary(ctx context.Context, filter InvoiceFilter) 
 	return summaries, nil
 }
 
-// GetInvoiceRows returns one page of the filtered sales, most recent first.
-func (d *Database) GetInvoiceRows(ctx context.Context, filter InvoiceFilter, offset int, limit int) ([]InvoiceRow, error) {
+// GetInvoiceRows returns one page of the filtered sales, in the given order.
+func (d *Database) GetInvoiceRows(ctx context.Context, filter InvoiceFilter, sort InvoiceSort, offset int, limit int) ([]InvoiceRow, error) {
 	var rows []InvoiceRow
 	if err := d.dbCtx(ctx).
 		Model(&models.Sale{}).
@@ -116,7 +152,7 @@ func (d *Database) GetInvoiceRows(ctx context.Context, filter InvoiceFilter, off
 			SELECT COUNT(*) FROM sale_units su
 			WHERE su.invoice_number = sales.invoice_number AND su.deleted_at IS NULL
 		) AS item_count`).
-		Order("sales.sold_at DESC, sales.id DESC").
+		Order(sort.orderBy()).
 		Offset(offset).
 		Limit(limit).
 		Scan(&rows).

@@ -249,6 +249,33 @@ func TestGetSaleInvoicesPagination(t *testing.T) {
 	}
 }
 
+// TestGetSaleInvoicesSort checks that the whole list, not only a page, can be
+// sorted by total either way, with the newest first among equal totals.
+func TestGetSaleInvoicesSort(t *testing.T) {
+	sales := append(invoiceFixtures(),
+		invoiceSale("PJ6", "2026-12-09 18:00", "TUNAI", "20261209-SIANG-citra", "citra", "", "", "", 35_000))
+	router, _ := setupInvoiceRouter(t, sales, auth.RoleAdmin)
+
+	tests := []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"PJ6", "PJ4", "PJ3", "PJ2", "PJ1"}},
+		{"&sort=total_desc", []string{"PJ4", "PJ3", "PJ6", "PJ2", "PJ1"}},
+		{"&sort=total_asc", []string{"PJ1", "PJ6", "PJ2", "PJ3", "PJ4"}},
+		{"&sort=total_desc&pageSize=3", []string{"PJ4", "PJ3", "PJ6"}},
+		{"&sort=total_desc&pageSize=3&page=2", []string{"PJ2", "PJ1"}},
+		{"&sort=total_asc&payment=TUNAI", []string{"PJ1", "PJ6", "PJ3"}},
+	}
+	for _, tt := range tests {
+		assertStrings(t, "invoices"+tt.query, invoiceNumbers(getInvoiceList(t, router, tt.query)), tt.want)
+	}
+
+	if code, body := do(router, "GET", "/sales/invoices?from=2026-12-09&sort=cashier"); code != 400 {
+		t.Errorf("unknown sort: got code %d, body %s", code, body)
+	}
+}
+
 // TestGetSaleInvoicesExcludesDeleted checks that a sale deleted in Vmedis
 // (soft-deleted here) is neither listed nor counted.
 func TestGetSaleInvoicesExcludesDeleted(t *testing.T) {

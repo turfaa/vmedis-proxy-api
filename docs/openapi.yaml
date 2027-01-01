@@ -2015,7 +2015,8 @@ paths:
       summary: List sale invoices
       description: |
         Lists the sale invoices sold in the given time range (whole days,
-        defaults to today), newest first, one page at a time. The summary
+        defaults to today), newest first unless `sort` says otherwise, one
+        page at a time. The summary
         (Total Penjualan, Retur, Penjualan Bersih, Banyak Faktur, Tunai,
         Non-tunai, then Non-tunai split into Kartu (EDC + transfer), Kredit
         and, only when there are any, Non-tunai lainnya), the table footer
@@ -2043,6 +2044,15 @@ paths:
         - $ref: '#/components/parameters/ListSearchQuery'
         - $ref: '#/components/parameters/PageQuery'
         - $ref: '#/components/parameters/PageSizeQuery'
+        - name: sort
+          in: query
+          description: |
+            `total_asc` or `total_desc` sorts all matching invoices, not only
+            the page, by their total; equal totals are newest first. Omit for
+            newest first.
+          schema:
+            type: string
+            enum: [total_asc, total_desc]
         - name: payment
           in: query
           description: Payment type, e.g. `TUNAI`. Repeat to select several; omit for all.
