@@ -356,6 +356,11 @@ func TestReadRefusals(t *testing.T) {
 		{"uid", `{"endpoint":"jurnal/list","params":{"uid":1}}`, http.StatusBadRequest},
 		{"login_uid", `{"endpoint":"jurnal/list","params":{"login_uid":1}}`, http.StatusBadRequest},
 		{"nested", `{"endpoint":"jurnal/list","params":{"filter":{"a":"1"}}}`, http.StatusBadRequest},
+		// Names PHP reads as an identity parameter.
+		{"a[]", `{"endpoint":"jurnal/list","params":{"a[]":"1"}}`, http.StatusBadRequest},
+		{"login.a", `{"endpoint":"jurnal/list","params":{"login.a":"1"}}`, http.StatusBadRequest},
+		{"Login A", `{"endpoint":"jurnal/list","params":{" Login A ":"1"}}`, http.StatusBadRequest},
+		{"uid[0]", `{"endpoint":"jurnal/list","params":{"x":{"uid[0]":"1"}}}`, http.StatusBadRequest},
 		{"nested in a list", `{"endpoint":"jurnal/list","params":{"rows":[{"x":1},{"deep":{"reg":"1"}}]}}`, http.StatusBadRequest},
 	}
 	for _, name := range []string{
@@ -493,6 +498,44 @@ func TestApprovedCallOutcomes(t *testing.T) {
 	w = do(r, http.MethodPost, "/approved-calls", `{"endpoint":"jurnal/delete"}`, "Idempotency-Key", "k2")
 	if !strings.Contains(w.Body.String(), `"replayed":true`) || e.caller.calls.Load() != 2 {
 		t.Fatalf("replay of unknown: %s, %d calls", w.Body, e.caller.calls.Load())
+	}
+
+	// An answer too large to read may be an error: not a success.
+	e.caller.err = vmedisv2.ErrTooLarge
+	w = do(r, http.MethodPost, "/approved-calls", `{"endpoint":"jurnal/create"}`, "Idempotency-Key", "k3")
+	if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), `"status":"unknown"`) {
+		t.Fatalf("too large: %d %s", w.Code, w.Body)
+	}
+}
+
+// Tokens in an approved call's answer are hidden whatever their field's
+// name, and a token renewal's answer isn't shown at all.
+func TestApprovedCallHidesTokens(t *testing.T) {
+	e := newEnv(t)
+	r := e.router(t)
+
+	e.caller.answer = `{"data":{"jwt":"` + secretToken + `","nomor":"JRL-0001"}}`
+	w := do(r, http.MethodPost, "/approved-calls", `{"endpoint":"jurnal/create"}`, "Idempotency-Key", "t1")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "JRL-0001") {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	assertNoSecrets(t, w.Body.String())
+
+	e.caller.answer = `{"data":"shortish"}`
+	w = do(r, http.MethodPost, "/approved-calls", `{"endpoint":"penjualan-obat-v3/renew-token"}`, "Idempotency-Key", "t2")
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "shortish") {
+		t.Fatalf("renew-token: %d %s", w.Code, w.Body)
+	}
+}
+
+// The apotek's numbers are hidden too, whether vmedis sends them as strings
+// or numbers.
+func TestRedactNumbers(t *testing.T) {
+	r := newRedactor([]string{"98765"})
+	got := r.value(map[string]any{"reg": json.Number("98765"), "f": float64(98765), "s": "reg 98765", "other": json.Number("12")})
+	want := map[string]any{"reg": Redacted, "f": Redacted, "s": "reg " + Redacted, "other": json.Number("12")}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 

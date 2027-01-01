@@ -1,7 +1,10 @@
 package explorer
 
 import (
+	"encoding/json"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -66,15 +69,41 @@ func isTokenField(name string) bool {
 	return false
 }
 
+// isSecret reports whether s is one of the secrets.
+func (r redactor) isSecret(s string) bool {
+	return slices.Contains(r.secrets, s)
+}
+
+// answer hides secrets in an approved call's answer, like value, and also any
+// string of 24 characters or more without spaces, which may be a token.
+func (r redactor) answer(v any) any {
+	return r.walk(v, func(s string) string { return r.code(s) })
+}
+
 // value hides secrets in a decoded JSON value: string values are redacted,
-// fields that hold tokens are replaced, and keys that equal a secret too.
+// numbers equal to a secret replaced, fields that hold tokens replaced, and
+// keys that equal a secret too.
 func (r redactor) value(v any) any {
+	return r.walk(v, r.text)
+}
+
+func (r redactor) walk(v any, str func(string) string) any {
 	switch x := v.(type) {
 	case string:
-		return r.text(x)
+		return str(x)
+	case json.Number:
+		if r.isSecret(x.String()) {
+			return Redacted
+		}
+		return x
+	case float64:
+		if r.isSecret(strconv.FormatFloat(x, 'f', -1, 64)) {
+			return Redacted
+		}
+		return x
 	case []any:
 		for i := range x {
-			x[i] = r.value(x[i])
+			x[i] = r.walk(x[i], str)
 		}
 		return x
 	case map[string]any:
@@ -85,7 +114,7 @@ func (r redactor) value(v any) any {
 				out[key] = Redacted
 				continue
 			}
-			out[key] = r.value(val)
+			out[key] = r.walk(val, str)
 		}
 		return out
 	default:

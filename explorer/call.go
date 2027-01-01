@@ -308,6 +308,14 @@ func parseParams(raw json.RawMessage) (map[string]any, error) {
 	return params, nil
 }
 
+// paramName is the name a parameter key may reach vmedis as: PHP reads
+// a[x] as a, and login.a or "login a" as login_a.
+func paramName(key string) string {
+	name, _, _ := strings.Cut(key, "[")
+	name = strings.NewReplacer(".", "_", " ", "_").Replace(strings.ToLower(strings.TrimSpace(name)))
+	return strings.TrimSpace(name)
+}
+
 // identityParam is the path of the first identity parameter in v, at any
 // depth, or "".
 func identityParam(v any, path string) string {
@@ -323,7 +331,7 @@ func identityParam(v any, path string) string {
 			if path != "" {
 				p = path + "." + k
 			}
-			if slices.Contains(vmedisv2.IdentityParams, strings.ToLower(strings.TrimSpace(k))) {
+			if slices.Contains(vmedisv2.IdentityParams, paramName(k)) {
 				return p
 			}
 			if found := identityParam(x[k], p); found != "" {
@@ -655,11 +663,18 @@ func (s *Service) RunApproved(ctx context.Context, approvalID, email string, req
 	switch {
 	case callErr == nil:
 		res = ApprovedResult{Status: CallSucceeded}
-		if answer, err := decodeAnswer(raw); err == nil {
-			res.Response = s.redact.value(answer)
+		switch {
+		case strings.HasSuffix(req.Endpoint, "/renew-token"):
+			// Its answer is a session token.
+			res.Response = Redacted
+		default:
+			if answer, err := decodeAnswer(raw); err == nil {
+				res.Response = s.redact.answer(answer)
+			}
 		}
 	case errors.Is(callErr, vmedisv2.ErrTooLarge):
-		res = ApprovedResult{Status: CallSucceeded, Error: "vmedis answered with more than 8 MB, which isn't shown"}
+		// The size is checked before the answer is read: it may be an error.
+		res = ApprovedResult{Status: CallUnknown, Error: "vmedis answered with more than 8 MB, which wasn't read, so whether the call went through isn't known"}
 	case errors.As(callErr, &rejected):
 		res = ApprovedResult{Status: CallFailed, Error: s.redact.text(rejected.Message)}
 	default:

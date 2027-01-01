@@ -25,22 +25,25 @@ var ErrTooLarge = errors.New("vmedis answered with more than the allowed size")
 
 // RejectedError is vmedis' (or its gateway's) own refusal of a call, e.g. a
 // missing parameter. The call was answered, so it did not go through.
+// Message may repeat a parameter, so Error leaves it out: an error's text
+// ends up in spans and logs.
 type RejectedError struct {
 	Message string
 }
 
-func (e *RejectedError) Error() string { return "vmedis rejected the call: " + e.Message }
+func (e *RejectedError) Error() string { return "vmedis rejected the call" }
 
 // UnknownOutcomeError is a server error that carries vmedis' message, such as
 // the HTTP 500 it answers a missing parameter with. Vmedis may have acted
-// before failing, so the call's outcome is not known.
+// before failing, so the call's outcome is not known. Error leaves Message
+// out, like RejectedError's.
 type UnknownOutcomeError struct {
 	Status  int
 	Message string
 }
 
 func (e *UnknownOutcomeError) Error() string {
-	return fmt.Sprintf("vmedis answered HTTP %d: %s", e.Status, e.Message)
+	return fmt.Sprintf("vmedis answered HTTP %d with an error", e.Status)
 }
 
 // RawOptions tune CallRaw.
@@ -172,9 +175,15 @@ func (c *GatewayClient) callRaw(ctx context.Context, req GatewayRequest, maxByte
 		return nil, fmt.Errorf("the gateway's answer is not JSON")
 	}
 
-	if msg := errorText(envelope.Error); msg != "" {
+	switch msg, unclear := errorText(envelope.Error); {
+	case msg != "":
 		vmetrics.RecordRequest(ctx, "v2", req.TargetUrl, vmetrics.OutcomeAPIError)
 		return nil, &RejectedError{Message: msg}
+	case unclear:
+		// An error field that says nothing can't be taken as a refusal:
+		// the call may have gone through.
+		vmetrics.RecordRequest(ctx, "v2", req.TargetUrl, vmetrics.OutcomeAPIError)
+		return nil, &UnknownOutcomeError{Status: res.StatusCode, Message: "vmedis' answer has an error field that doesn't say what went wrong"}
 	}
 
 	if envelope.Data == nil || *envelope.Data == "" {
@@ -202,29 +211,36 @@ func gatewayErrorMessage(body []byte) string {
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return ""
 	}
-	if msg := errorText(envelope.Error); msg != "" {
+	// An error status already says the call failed: an error field that
+	// says nothing more is shown as it is.
+	if msg, unclear := errorText(envelope.Error); msg != "" {
 		return msg
+	} else if unclear {
+		return strings.TrimSpace(string(envelope.Error))
 	}
 	return envelope.Message
 }
 
 // errorText reads an "error" field, a string or an object with a message.
-func errorText(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" || string(raw) == `""` || string(raw) == "false" {
-		return ""
+func errorText(raw json.RawMessage) (msg string, unclear bool) {
+	switch strings.TrimSpace(string(raw)) {
+	case "", "null", `""`, "false", "0", "{}", "[]":
+		return "", false
 	}
 
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
-		return s
+		s = strings.TrimSpace(s)
+		return s, s == ""
 	}
 
 	var obj struct {
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal(raw, &obj); err == nil && obj.Message != "" {
-		return obj.Message
+	if err := json.Unmarshal(raw, &obj); err == nil && strings.TrimSpace(obj.Message) != "" {
+		return strings.TrimSpace(obj.Message), false
 	}
 
-	return string(raw)
+	// true, a number, an object without a message...
+	return "", true
 }

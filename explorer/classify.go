@@ -101,6 +101,10 @@ var changeWords = []string{
 	"save", "insert", "edit", "ubah", "tambah", "proses", "posting", "approve", "upload", "send", "toggle",
 	"click", "generate", "reset", "restore", "sync", "login", "logout", "renew", "validate", "set-", "-set",
 	"add", "remove", "lock", "close", "tutup", "buka", "void", "post", "bookmark",
+	"terima", "tolak", "setuju", "konfirmasi", "verifikasi", "aktif", "pindah", "kunci", "selesai",
+	"hitung", "rekap", "gabung", "salin", "duplikat", "retur", "mutasi", "koreksi", "sesuai", "opname",
+	"merge", "copy", "move", "transfer", "accept", "reject", "confirm", "verify", "finish", "apply",
+	"assign", "calculate", "adjust", "receive", "commit", "execute", "run", "start", "stop",
 }
 
 var readPrefixes = []string{"index", "list", "view", "detail", "data"}
@@ -140,13 +144,14 @@ func Classify(endpoint string, known bool) (Classification, error) {
 		}
 	}
 
-	// Rule 6.
+	// Rule 6: the read word must be a whole part of the action: index-v2 and
+	// list-count, not indexer or datapindah.
 	for _, prefix := range readPrefixes {
-		if strings.HasPrefix(action, prefix) {
+		if action == prefix || strings.HasPrefix(action, prefix+"-") {
 			return Classification{Class: ClassRead, Reason: fmt.Sprintf("rule 6: the action starts with %q", prefix)}, nil
 		}
 	}
-	if strings.HasSuffix(action, "options") {
+	if action == "options" || strings.HasSuffix(action, "-options") {
 		return Classification{Class: ClassRead, Reason: `rule 6: the action ends with "options"`}, nil
 	}
 

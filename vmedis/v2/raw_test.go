@@ -78,6 +78,18 @@ func TestCallRaw_Errors(t *testing.T) {
 			var u *UnknownOutcomeError
 			return errors.As(err, &u) && strings.Contains(u.Message, "wajib")
 		}},
+		// An error field that says nothing isn't a refusal: 0, {} and []
+		// are no error at all, anything else leaves the outcome unknown.
+		{"error 0 in a 200", 200, `{"error":0}`, func(err error) bool { return err == nil }},
+		{"empty error object in a 200", 200, `{"error":{}}`, func(err error) bool { return err == nil }},
+		{"error true in a 200", 200, `{"error":true}`, func(err error) bool {
+			var u *UnknownOutcomeError
+			return errors.As(err, &u)
+		}},
+		{"error object without a message in a 200", 200, `{"error":{"code":3}}`, func(err error) bool {
+			var u *UnknownOutcomeError
+			return errors.As(err, &u)
+		}},
 		{"too large", 200, `{"data":"` + strings.Repeat("x", 200) + `"}`, func(err error) bool {
 			return errors.Is(err, ErrTooLarge)
 		}},
@@ -90,6 +102,11 @@ func TestCallRaw_Errors(t *testing.T) {
 		_, err := New(gw, "a", "r").CallRaw(context.Background(), "x/index", nil, RawOptions{MaxBytes: 100})
 		if !tc.check(err) {
 			t.Errorf("%s: err = %v", tc.name, err)
+		}
+		// Vmedis' message may repeat a parameter: an error's text, which
+		// ends up in spans, never carries it.
+		if err != nil && strings.Contains(err.Error(), "wajib") {
+			t.Errorf("%s: the error's text carries vmedis' message: %v", tc.name, err)
 		}
 	}
 }
