@@ -1658,15 +1658,19 @@ paths:
       tags: [Riset Vmedis]
       summary: List Vmedis' v2 pages
       description: |
-        The v2 pages Vmedis' menu links to (e.g. `/apt-hutang-obat-v2`), read
-        with the proxy's own Vmedis session and cached for a day. Requires the
+        The v2 pages of Vmedis: the pages of the report app
+        (`report.vmedis.com`) its menu opens, each with the Vmedis menu links
+        that open it (e.g. `/jurnal-v2`). Read from the report app's public
+        menu code, with no Vmedis session, and cached for a day. Requires the
         `admin` role.
       security:
         - EmailAuth: []
       parameters:
         - name: q
           in: query
-          description: Part of a page's link or title, ignoring case. Every page when left out.
+          description: |
+            Part of a page's title, link or app path, ignoring case; spaces
+            match hyphens. Every page when left out.
           schema:
             type: string
       responses:
@@ -1686,12 +1690,9 @@ paths:
       tags: [Riset Vmedis]
       summary: Look up the endpoints a Vmedis v2 page calls
       description: |
-        Opens a menu page with the proxy's Vmedis session to find its report
-        page (the `menu` parameter of the report app's sign-in address; the
-        token beside it is never read out), downloads the code files that
-        report page lists (only from `aulia.vmedis.com` and
-        `report.vmedis.com`, over HTTPS), and finds the gateway endpoints they
-        call. Each endpoint comes with its class, whether the proxy uses it,
+        Finds the menu page's report app page, downloads the code files that
+        page lists (only from `report.vmedis.com`, over HTTPS, with no Vmedis
+        session), and finds the gateway endpoints they call. Each endpoint comes with its class, whether the proxy uses it,
         and the code around its name, with any string of 24 characters or more
         hidden. Cached for a day unless `refresh`. Requires the `admin` role.
       security:
@@ -1700,7 +1701,7 @@ paths:
         - name: page
           in: query
           required: true
-          description: A menu link, e.g. `/apt-hutang-obat-v2`.
+          description: One of a page's Vmedis menu links (`aliases`), e.g. `/jurnal-v2`. The answer names it by its main link.
           schema:
             type: string
         - name: refresh
@@ -4023,14 +4024,24 @@ components:
 
     ExplorerMenuPage:
       type: object
-      required: [page, title]
+      required: [page, title, aliases, appPath]
       properties:
         page:
           type: string
-          example: /apt-hutang-obat-v2
+          description: Its Vmedis menu link.
+          example: /apt-lap-returpenjualanobat-batch-v2
         title:
           type: string
-          description: The menu's title of the page.
+          description: Made from the report app page's name (the app's menu holds no titles).
+          example: Laporan retur penjualan obat
+        aliases:
+          type: array
+          description: Every Vmedis menu link that opens the page, `page` included. Any of them may be looked up.
+          items:
+            type: string
+        appPath:
+          type: string
+          example: /aulia/dashboard/25/kl-lap-retur-penjualan-obat-v2/
 
     ExplorerPage:
       type: object

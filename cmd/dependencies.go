@@ -752,7 +752,7 @@ func getExplorerHandler() *explorer.ApiHandler {
 
 	v2 := getVmedisV2Client()
 	newHandler := explorer.NewApiHandler(explorer.NewService(
-		explorer.NewLookup(getVmedisClient(), getRedisClient(), v2.SecretValues()),
+		explorer.NewLookup(explorer.ReportDomain(viper.GetString("base_url")), getRedisClient(), v2.SecretValues()),
 		v2,
 		getDatabase(),
 		v2.SecretValues(),

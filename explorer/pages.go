@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -16,19 +15,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PuerkitoBio/goquery"
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 )
 
-// ErrPageNotFound is returned for a page vmedis' menu doesn't link to.
-var ErrPageNotFound = errors.New("vmedis' menu has no such page")
+// ErrPageNotFound is returned for a page the report app's menu doesn't link
+// to.
+var ErrPageNotFound = errors.New("vmedis' report app has no such page")
 
 // ErrInvalidPage is returned for a page that isn't a menu link such as
-// /apt-hutang-obat-v2.
-var ErrInvalidPage = errors.New("invalid page: expected a vmedis menu link such as /apt-hutang-obat-v2")
+// /jurnal-v2.
+var ErrInvalidPage = errors.New("invalid page: expected a vmedis menu link such as /jurnal-v2")
 
 // LookupError is a failure to read vmedis' menu or a page's code.
 type LookupError struct {
@@ -36,11 +35,6 @@ type LookupError struct {
 }
 
 func (e *LookupError) Error() string { return e.Message }
-
-// pageFetcher reads a vmedis (v1) page with the proxy's own session.
-type pageFetcher interface {
-	GetPageHTML(ctx context.Context, path string) ([]byte, error)
-}
 
 // Source of an endpoint in a page's code.
 const (
@@ -51,12 +45,16 @@ const (
 	SourceShared = "shared"
 )
 
-// pagePattern is a menu link to a v2 page.
-var pagePattern = regexp.MustCompile(`^/[a-z0-9-]+-v2$`)
+// pagePattern is a vmedis menu link, such as /jurnal-v2.
+var pagePattern = regexp.MustCompile(`^/[a-z0-9-]+$`)
 
-// menuHome is the vmedis page whose menu is read. It redirects to the
-// user's home page, which has the full menu.
-const menuHome = "/"
+// layoutPattern is the code file of the report app's dashboard layout,
+// which holds its menu: the vmedis menu links it opens, and where.
+var layoutPattern = regexp.MustCompile(`["'](/_next/static/chunks/app/(?:%5Bd%5D|\[d\])/dashboard/layout-[A-Za-z0-9]+\.js)["']`)
+
+// menuLinkPattern is one entry of the report app's menu: a vmedis menu link
+// and the app page it opens, e.g. "/jurnal-v2":"dashboard/34/jurnal-v2".
+var menuLinkPattern = regexp.MustCompile(`"(/[a-z0-9-]+)"\s*:\s*"(dashboard/[0-9]+/[a-z0-9-]+)"`)
 
 const (
 	cacheTTL      = 24 * time.Hour
@@ -78,11 +76,13 @@ const (
 )
 
 // allowedHosts are the only hosts the lookup downloads from, over HTTPS.
-var allowedHosts = []string{"aulia.vmedis.com", "report.vmedis.com"}
+var allowedHosts = []string{"report.vmedis.com"}
 
 // Lookup finds vmedis' v2 pages and the endpoints their code calls.
 type Lookup struct {
-	v1         pageFetcher
+	// domain is the pharmacy's name in the report app's addresses, e.g.
+	// aulia for https://report.vmedis.com/aulia/dashboard/.
+	domain     string
 	redis      redis.UniversalClient
 	httpClient *http.Client
 	// reportBase is where the report app is served, https://report.vmedis.com.
@@ -91,10 +91,28 @@ type Lookup struct {
 	now        func() time.Time
 }
 
-// NewLookup creates a Lookup.
-func NewLookup(v1 pageFetcher, redisClient redis.UniversalClient, secrets []string) *Lookup {
+// ReportDomain is the pharmacy's name in the report app's addresses: the
+// first label of its vmedis address, aulia for https://aulia.vmedis.com.
+func ReportDomain(vmedisURL string) string {
+	u, err := url.Parse(vmedisURL)
+	if err != nil {
+		return ""
+	}
+	label, _, _ := strings.Cut(u.Hostname(), ".")
+	if !domainPattern.MatchString(label) {
+		return ""
+	}
+	return label
+}
+
+var domainPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// NewLookup creates a Lookup of the report app pages of domain (see
+// ReportDomain). It needs no vmedis session: the report app's menu and code
+// are public.
+func NewLookup(domain string, redisClient redis.UniversalClient, secrets []string) *Lookup {
 	return &Lookup{
-		v1:         v1,
+		domain:     domain,
 		redis:      redisClient,
 		httpClient: restrictedHTTPClient(allowedHosts),
 		reportBase: "https://report.vmedis.com",
@@ -123,10 +141,17 @@ func allowedURL(u *url.URL, hosts []string) bool {
 	return u.Scheme == "https" && slices.Contains(hosts, u.Hostname()) && u.Port() == ""
 }
 
-// MenuPage is a v2 page vmedis' menu links to.
+// MenuPage is a v2 page of vmedis: a report app page its menu opens.
 type MenuPage struct {
-	Page  string `json:"page"`
+	// Page is its vmedis menu link, e.g. /jurnal-v2.
+	Page string `json:"page"`
+	// Title is made from the app page's name, e.g. "Jurnal": the app's menu
+	// holds no titles.
 	Title string `json:"title"`
+	// Aliases are every menu link that opens it, Page included.
+	Aliases []string `json:"aliases"`
+	// AppPath is its report app path, e.g. /aulia/dashboard/34/jurnal-v2/.
+	AppPath string `json:"appPath"`
 }
 
 // Pages lists the v2 pages of vmedis' menu whose link or title contains q,
@@ -141,9 +166,11 @@ func (l *Lookup) Pages(ctx context.Context, q string) (pages []MenuPage, err err
 	}
 
 	q = strings.ToLower(strings.TrimSpace(q))
+	slug := strings.Join(strings.Fields(q), "-")
 	pages = []MenuPage{}
 	for _, p := range menu {
-		if q == "" || strings.Contains(strings.ToLower(p.Page), q) || strings.Contains(strings.ToLower(p.Title), q) {
+		if q == "" || strings.Contains(strings.ToLower(p.Title), q) || strings.Contains(p.AppPath, slug) ||
+			slices.ContainsFunc(p.Aliases, func(a string) bool { return strings.Contains(a, slug) }) {
 			pages = append(pages, p)
 		}
 	}
@@ -161,14 +188,26 @@ func (l *Lookup) menu(ctx context.Context) (menu []MenuPage, err error) {
 		return menu, nil
 	}
 
-	body, err := l.v1.GetPageHTML(ctx, menuHome)
-	if err != nil {
-		return nil, &LookupError{Message: "could not read vmedis' menu: " + l.redact.code(err.Error())}
+	if l.domain == "" {
+		return nil, &LookupError{Message: "the report app's address for this pharmacy is unknown: set base_url"}
 	}
 
-	menu, err = parseMenu(body)
+	home, err := l.download(ctx, l.reportBase+"/"+l.domain+"/dashboard/")
 	if err != nil {
-		return nil, &LookupError{Message: "could not read vmedis' menu: " + err.Error()}
+		return nil, &LookupError{Message: fmt.Sprintf("could not open the report app: %s", err)}
+	}
+	m := layoutPattern.FindSubmatch(home)
+	if m == nil {
+		return nil, &LookupError{Message: "the report app's dashboard lists no menu code"}
+	}
+	code, err := l.download(ctx, l.reportBase+string(m[1]))
+	if err != nil {
+		return nil, &LookupError{Message: fmt.Sprintf("could not download the report app's menu: %s", err)}
+	}
+
+	menu = parseMenu(string(code), l.domain)
+	if len(menu) == 0 {
+		return nil, &LookupError{Message: "the report app's menu links to no page"}
 	}
 
 	if data, err := json.Marshal(menu); err == nil {
@@ -177,39 +216,70 @@ func (l *Lookup) menu(ctx context.Context) (menu []MenuPage, err error) {
 	return menu, nil
 }
 
-// parseMenu reads the links to v2 pages from a vmedis page's menu.
-func parseMenu(body []byte) ([]MenuPage, error) {
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(body)))
-	if err != nil {
-		return nil, fmt.Errorf("parse HTML: %w", err)
+// parseMenu reads the report app's menu from its code: each app page, with
+// the vmedis menu links that open it.
+func parseMenu(code, domain string) []MenuPage {
+	links := map[string][]string{}
+	var order []string
+	for _, m := range menuLinkPattern.FindAllStringSubmatch(code, -1) {
+		link, target := m[1], m[2]
+		if _, ok := links[target]; !ok {
+			order = append(order, target)
+		}
+		if !slices.Contains(links[target], link) {
+			links[target] = append(links[target], link)
+		}
 	}
 
-	seen := map[string]int{}
-	var menu []MenuPage
-	doc.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
-		href, _ := a.Attr("href")
-		href = strings.TrimSpace(href)
-		if !pagePattern.MatchString(href) {
-			return
-		}
-		title := strings.Join(strings.Fields(a.Text()), " ")
-		title = strings.TrimSpace(strings.TrimSuffix(title, "*"))
-		if i, ok := seen[href]; ok {
-			if menu[i].Title == "" {
-				menu[i].Title = title
-			}
-			return
-		}
-		seen[href] = len(menu)
-		menu = append(menu, MenuPage{Page: href, Title: title})
-	})
-
-	if len(menu) == 0 {
-		return nil, errors.New("it links to no v2 page; the session may not have the v2 menu")
+	menu := make([]MenuPage, 0, len(order))
+	for _, target := range order {
+		aliases := links[target]
+		sort.Strings(aliases)
+		slug := target[strings.LastIndex(target, "/")+1:]
+		menu = append(menu, MenuPage{
+			Page:    mainLink(aliases, slug),
+			Title:   titleOf(slug),
+			Aliases: aliases,
+			AppPath: "/" + domain + "/" + target + "/",
+		})
 	}
-
 	sort.Slice(menu, func(i, j int) bool { return menu[i].Page < menu[j].Page })
-	return menu, nil
+	return menu
+}
+
+// mainLink picks the link vmedis' own menu most likely uses: a -v2 link
+// other than the app page's name, then any -v2 link, then the first.
+func mainLink(aliases []string, slug string) string {
+	for _, a := range aliases {
+		if strings.HasSuffix(a, "-v2") && a != "/"+slug {
+			return a
+		}
+	}
+	for _, a := range aliases {
+		if strings.HasSuffix(a, "-v2") {
+			return a
+		}
+	}
+	return aliases[0]
+}
+
+// titleOf makes a title from an app page's name: kl-lap-retur-penjualan-obat-v2
+// is "Laporan retur penjualan obat".
+func titleOf(slug string) string {
+	words := strings.Split(strings.TrimSuffix(slug, "-v2"), "-")
+	if len(words) > 1 && (words[0] == "apt" || words[0] == "kl" || words[0] == "ap") {
+		words = words[1:]
+	}
+	for i, w := range words {
+		if w == "lap" {
+			words[i] = "laporan"
+		}
+	}
+	title := strings.Join(words, " ")
+	if title == "" {
+		return slug
+	}
+	return strings.ToUpper(title[:1]) + title[1:]
 }
 
 // FoundEndpoint is an endpoint found in a page's code.
@@ -241,24 +311,21 @@ func (l *Lookup) Page(ctx context.Context, page string, refresh bool) (code Page
 		return PageCode{}, ErrInvalidPage
 	}
 
-	if !refresh {
-		if cached, err := l.redis.Get(ctx, pageKeyPrefix+page).Bytes(); err == nil && json.Unmarshal(cached, &code) == nil {
-			return code, nil
-		}
-	}
-
 	menu, err := l.menu(ctx)
 	if err != nil {
 		return PageCode{}, err
 	}
-	i := slices.IndexFunc(menu, func(p MenuPage) bool { return p.Page == page })
+	i := slices.IndexFunc(menu, func(p MenuPage) bool { return slices.Contains(p.Aliases, page) })
 	if i < 0 {
 		return PageCode{}, ErrPageNotFound
 	}
+	// One page, whichever of its links was asked for.
+	page, appPath := menu[i].Page, menu[i].AppPath
 
-	appPath, err := l.appPath(ctx, page)
-	if err != nil {
-		return PageCode{}, err
+	if !refresh {
+		if cached, err := l.redis.Get(ctx, pageKeyPrefix+page).Bytes(); err == nil && json.Unmarshal(cached, &code) == nil {
+			return code, nil
+		}
 	}
 
 	endpoints, err := l.pageEndpoints(ctx, appPath)
@@ -274,45 +341,6 @@ func (l *Lookup) Page(ctx context.Context, page string, refresh bool) (code Page
 
 	span.SetAttributes(attribute.Int("apotek.endpoints", len(endpoints)))
 	return code, nil
-}
-
-// iframePattern is the report app's sign-in address a menu page embeds. Its
-// token query parameter carries the session: only "menu" is read from it.
-var iframePattern = regexp.MustCompile(`https://report\.vmedis\.com/([a-z0-9-]+)/auth\?([^"'\s<>]+)`)
-
-var appMenuPattern = regexp.MustCompile(`^dashboard/[a-z0-9_/-]+$`)
-
-// appPath is the report app's path of a menu page, e.g.
-// /aulia/dashboard/34/apt-hutang-obat/: the menu page embeds the app's
-// sign-in page, with the app path as its "menu" parameter.
-func (l *Lookup) appPath(ctx context.Context, page string) (_ string, err error) {
-	ctx, span := telemetry.StartSpan(ctx, "explorer.Lookup.appPath", attribute.String("vmedis.page", page))
-	defer telemetry.EndSpan(span, &err)
-
-	body, err := l.v1.GetPageHTML(ctx, page)
-	if err != nil {
-		return "", &LookupError{Message: fmt.Sprintf("could not open %s in vmedis: %s", page, l.redact.code(err.Error()))}
-	}
-
-	m := iframePattern.FindSubmatch(body)
-	if m == nil {
-		return "", &LookupError{Message: fmt.Sprintf("%s in vmedis doesn't embed a report page", page)}
-	}
-
-	query, err := url.ParseQuery(html.UnescapeString(string(m[2])))
-	if err != nil {
-		return "", &LookupError{Message: fmt.Sprintf("%s in vmedis embeds a report page whose address can't be read", page)}
-	}
-
-	menu := query.Get("menu")
-	menu, _, _ = strings.Cut(menu, "?")
-	menu, _, _ = strings.Cut(menu, "#")
-	menu = strings.Trim(menu, "/")
-	if !appMenuPattern.MatchString(menu) {
-		return "", &LookupError{Message: fmt.Sprintf("%s in vmedis embeds a report page this lookup doesn't understand", page)}
-	}
-
-	return "/" + string(m[1]) + "/" + menu + "/", nil
 }
 
 // scriptPattern is a code file a report page loads.

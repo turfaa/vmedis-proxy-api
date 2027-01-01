@@ -138,7 +138,7 @@ func ensureNotRedirected(res *http.Response, allowedPaths []string) error {
 		first = first.Response.Request
 	}
 
-	if first.URL.Path == final.URL.Path || slices.Contains(allowedPaths, final.URL.Path) || slices.Contains(allowedPaths, AnyRedirect) {
+	if first.URL.Path == final.URL.Path || slices.Contains(allowedPaths, final.URL.Path) {
 		return nil
 	}
 

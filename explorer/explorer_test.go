@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,20 +32,6 @@ const (
 
 var secrets = []string{secretKey, secretReg}
 
-type fakeV1 struct {
-	pages map[string]string
-	calls atomic.Int32
-}
-
-func (f *fakeV1) GetPageHTML(_ context.Context, path string) ([]byte, error) {
-	f.calls.Add(1)
-	body, ok := f.pages[path]
-	if !ok {
-		return nil, errors.New("not found")
-	}
-	return []byte(body), nil
-}
-
 type fakeCaller struct {
 	answer string
 	err    error
@@ -61,17 +48,16 @@ func (f *fakeCaller) CallRaw(_ context.Context, _ string, params map[string]any,
 	return json.RawMessage(f.answer), nil
 }
 
-const menuHTML = `<html><body><nav>
-<a href="/apt-hutang-obat-v2">Pembayaran Hutang Obat *</a>
-<a href="/apt-lap-returpenjualanobat-batch-v2">Lap Retur Penjualan Obat</a>
-<a href="/apt-hutang-obat-v2">dup</a>
-<a href="/not-a-v2-page">Old</a>
-<a href="https://example.com/x-v2">External</a>
-</nav></body></html>`
+// The report app's dashboard lists its layout's code, which holds the menu:
+// vmedis menu links and the app pages they open. Made up, like the real
+// one's shape.
+const dashboardHTML = `<html><script src="/_next/static/chunks/webpack-aaa.js"></script>
+<script src="/_next/static/chunks/app/%5Bd%5D/dashboard/layout-ccc.js"></script></html>`
 
-// The menu page embeds the report app's sign-in page; its token must never
-// be read out.
-const debtsHTML = `<iframe src="https://report.vmedis.com/aulia/auth?token=` + secretToken + `&amp;menu=dashboard/34/apt-hutang-obat/"></iframe>`
+const layoutChunk = `let r={"/ap-hutang-obat":"dashboard/34/apt-hutang-obat","/apt-hutang-obat-v2":"dashboard/34/apt-hutang-obat",` +
+	`"/laporan-retur-penjualan-obat":"dashboard/25/kl-lap-retur-penjualan-obat-v2","/apt-lap-returpenjualanobat-batch-v2":"dashboard/25/kl-lap-retur-penjualan-obat-v2",` +
+	`"/kl-lap-retur-penjualan-obat-v2":"dashboard/25/kl-lap-retur-penjualan-obat-v2","/ap-hutang-obat":"dashboard/34/apt-hutang-obat"};` +
+	`x({mutationUrl:"menu/menu3-v2",mutationParams:{a:t.app_id,reg:"` + secretReg + `"}})`
 
 const reportHTML = `<html><script src="/_next/static/chunks/webpack-aaa.js"></script>
 <script src="/_next/static/chunks/app/%5Bd%5D/dashboard/34/apt-hutang-obat/page-bbb.js"></script></html>`
@@ -83,23 +69,28 @@ const sharedChunk = `z({apiUrl:"log-user/create-baru"});z({apiUrl:"hutang-obat/i
 
 type env struct {
 	service *Service
-	v1      *fakeV1
 	caller  *fakeCaller
 	db      *gorm.DB
 	report  *httptest.Server
 	served  atomic.Int32
+	// menuServed counts the dashboard's downloads: the menu is cached.
+	menuServed atomic.Int32
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{
-		v1:     &fakeV1{pages: map[string]string{"/": menuHTML, "/apt-hutang-obat-v2": debtsHTML}},
 		caller: &fakeCaller{answer: `{"data":[]}`},
 	}
 
 	e.report = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.served.Add(1)
 		switch r.URL.EscapedPath() {
+		case "/aulia/dashboard/":
+			e.menuServed.Add(1)
+			_, _ = w.Write([]byte(dashboardHTML))
+		case "/_next/static/chunks/app/%5Bd%5D/dashboard/layout-ccc.js":
+			_, _ = w.Write([]byte(layoutChunk))
 		case "/aulia/dashboard/34/apt-hutang-obat/":
 			_, _ = w.Write([]byte(reportHTML))
 		case "/_next/static/chunks/app/%5Bd%5D/dashboard/34/apt-hutang-obat/page-bbb.js":
@@ -113,7 +104,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(e.report.Close)
 
 	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
-	lookup := NewLookup(e.v1, rdb, secrets)
+	lookup := NewLookup("aulia", rdb, secrets)
 	lookup.reportBase = e.report.URL
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -175,12 +166,17 @@ func TestPages(t *testing.T) {
 	var res PagesResponse
 	_ = json.Unmarshal(w.Body.Bytes(), &res)
 	want := []MenuPage{
-		{Page: "/apt-hutang-obat-v2", Title: "Pembayaran Hutang Obat"},
-		{Page: "/apt-lap-returpenjualanobat-batch-v2", Title: "Lap Retur Penjualan Obat"},
+		{Page: "/apt-hutang-obat-v2", Title: "Hutang obat", Aliases: []string{"/ap-hutang-obat", "/apt-hutang-obat-v2"}, AppPath: "/aulia/dashboard/34/apt-hutang-obat/"},
+		{
+			Page: "/apt-lap-returpenjualanobat-batch-v2", Title: "Laporan retur penjualan obat",
+			Aliases: []string{"/apt-lap-returpenjualanobat-batch-v2", "/kl-lap-retur-penjualan-obat-v2", "/laporan-retur-penjualan-obat"},
+			AppPath: "/aulia/dashboard/25/kl-lap-retur-penjualan-obat-v2/",
+		},
 	}
-	if len(res.Pages) != 2 || res.Pages[0] != want[0] || res.Pages[1] != want[1] {
+	if !reflect.DeepEqual(res.Pages, want) {
 		t.Fatalf("pages = %+v, want %+v", res.Pages, want)
 	}
+	assertNoSecrets(t, w.Body.String())
 
 	w = do(r, http.MethodGet, "/pages?q=retur", "")
 	_ = json.Unmarshal(w.Body.Bytes(), &res)
@@ -188,9 +184,16 @@ func TestPages(t *testing.T) {
 		t.Fatalf("q=retur: %+v", res.Pages)
 	}
 
+	// Words find a page by its links too.
+	w = do(r, http.MethodGet, "/pages?q=hutang+obat", "")
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
+	if len(res.Pages) != 1 || res.Pages[0].Page != want[0].Page {
+		t.Fatalf("q=hutang obat: %+v", res.Pages)
+	}
+
 	// The menu is cached.
-	if e.v1.calls.Load() != 1 {
-		t.Fatalf("menu read %d times, want 1", e.v1.calls.Load())
+	if e.menuServed.Load() != 1 {
+		t.Fatalf("menu read %d times, want 1", e.menuServed.Load())
 	}
 }
 
@@ -206,7 +209,7 @@ func TestPageFindsEndpointsWithoutSecrets(t *testing.T) {
 
 	var res PageResult
 	_ = json.Unmarshal(w.Body.Bytes(), &res)
-	if res.AppPath != "/aulia/dashboard/34/apt-hutang-obat/" || res.Title != "Pembayaran Hutang Obat" {
+	if res.AppPath != "/aulia/dashboard/34/apt-hutang-obat/" || res.Title != "Hutang obat" {
 		t.Fatalf("page = %+v", res)
 	}
 
@@ -242,6 +245,12 @@ func TestPageFindsEndpointsWithoutSecrets(t *testing.T) {
 	if e.served.Load() != served {
 		t.Fatal("a cached page was downloaded again")
 	}
+	// Another of its links is the same page, from the same cache.
+	w = do(r, http.MethodGet, "/page?page=/ap-hutang-obat", "")
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
+	if e.served.Load() != served || res.Page != "/apt-hutang-obat-v2" {
+		t.Fatalf("an alias: page %q, downloads %d→%d", res.Page, served, e.served.Load())
+	}
 	do(r, http.MethodGet, "/page?page=/apt-hutang-obat-v2&refresh=true", "")
 	if e.served.Load() == served {
 		t.Fatal("refresh didn't download the page")
@@ -263,6 +272,7 @@ func TestPageErrors(t *testing.T) {
 	for path, status := range map[string]int{
 		"/page?page=apt-hutang-obat-v2":                   http.StatusBadRequest,
 		"/page?page=/../x-v2":                             http.StatusBadRequest,
+		"/page?page=/Jurnal":                              http.StatusBadRequest,
 		"/page?page=/apt-unknown-v2":                      http.StatusNotFound,
 		"/page?page=/apt-lap-returpenjualanobat-batch-v2": http.StatusBadGateway,
 		"/endpoint?name=a/b/c":                            http.StatusBadRequest,
@@ -275,7 +285,7 @@ func TestPageErrors(t *testing.T) {
 }
 
 func TestDownloadOnlyFromAllowedHosts(t *testing.T) {
-	l := NewLookup(&fakeV1{}, nil, nil)
+	l := NewLookup("aulia", nil, nil)
 	for _, u := range []string{"http://report.vmedis.com/x", "https://evil.example.com/x", "https://report.vmedis.com:8443/x", "file:///etc/passwd"} {
 		if _, err := l.download(context.Background(), u); err == nil || !strings.Contains(err.Error(), "not an allowed address") {
 			t.Errorf("download(%s) = %v, want refused", u, err)
@@ -497,5 +507,31 @@ func TestRedactCode(t *testing.T) {
 		if !strings.Contains(out, keep) {
 			t.Errorf("%q was hidden: %s", keep, out)
 		}
+	}
+}
+
+func TestReportDomain(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://aulia.vmedis.com":     "aulia",
+		"https://aulia.vmedis.com/":    "aulia",
+		"https://Evil/../x.vmedis.com": "",
+		"":                             "",
+		"not a url":                    "",
+	} {
+		if got := ReportDomain(in); got != want {
+			t.Errorf("ReportDomain(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Without a known domain, the lookup says so and downloads nothing.
+func TestLookupWithoutDomain(t *testing.T) {
+	e := newEnv(t)
+	e.service.lookup.domain = ""
+	if _, err := e.service.lookup.Pages(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "base_url") {
+		t.Fatalf("err = %v", err)
+	}
+	if e.served.Load() != 0 {
+		t.Fatal("downloaded without a domain")
 	}
 }
