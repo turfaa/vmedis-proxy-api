@@ -116,3 +116,42 @@ func TestRawTargetVersion(t *testing.T) {
 		t.Fatal("wrong versions")
 	}
 }
+
+// The method vmedis is asked to use is in the Target-Options header: the
+// gateway itself is always POSTed to, with the params in the encrypted body.
+func TestCallRaw_TargetMethod(t *testing.T) {
+	crypt := NewCrypt(testKey)
+	for endpoint, want := range map[string]string{
+		"lap-laba-rugi-v2/get-laba-rugi": "GET",
+		// Any other endpoint stays POST, similar names included.
+		"lap-laba-rugi-v2/index":               "POST",
+		"x/get-laba-rugi":                      "POST",
+		"hutang-obat/index":                    "POST",
+		"jurnal/create":                        "POST",
+		"penjualan-obat-v3/renew-token":        "POST",
+		"apt-lap-penjualanobat-batch/index-v3": "POST",
+	} {
+		var httpMethod, options string
+		var payload map[string]any
+		gw := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) {
+			httpMethod = r.Method
+			options, _ = crypt.DecryptFromURLEncodedToString(r.Header.Get("Target-Options"))
+			var body struct{ Params string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			_ = crypt.Decrypt([]byte(body.Params), &payload)
+			_, _ = io.WriteString(w, `{}`)
+		})
+		if _, err := New(gw, "a", "r").CallRaw(context.Background(), endpoint, map[string]any{"q": "v"}, RawOptions{}); err != nil {
+			t.Fatalf("%s: %v", endpoint, err)
+		}
+		if httpMethod != http.MethodPost {
+			t.Errorf("%s: the gateway got %s, want POST", endpoint, httpMethod)
+		}
+		if wantOptions := `{"method":"` + want + `"}`; options != wantOptions {
+			t.Errorf("%s: Target-Options = %s, want %s", endpoint, options, wantOptions)
+		}
+		if payload["q"] != "v" || payload["a"] != "a" {
+			t.Errorf("%s: payload = %v", endpoint, payload)
+		}
+	}
+}

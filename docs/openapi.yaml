@@ -1768,8 +1768,10 @@ paths:
       tags: [Riset Vmedis]
       summary: Run a Vmedis endpoint that only reads
       description: |
-        Runs an endpoint classed `read` once, without retries, and returns
-        Vmedis' answer with its **real values** (only the gateway key, the
+        Runs an endpoint classed `read` once, without retries, with the
+        method Vmedis expects (POST, or GET for the few endpoints that need
+        it, such as `lap-laba-rugi-v2/get-laba-rugi`), and returns Vmedis'
+        answer with its **real values** (only the gateway key, the
         apotek's `a` and `reg`, and fields holding tokens are hidden). The
         server sets `a`, `login_a`, `reg`, `uid` and `login_uid`; params that
         contain any of them, at any depth, are refused. `fields` describes

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -64,8 +65,26 @@ func RawTargetVersion(endpoint string) string {
 	return reportApiVersion
 }
 
-// CallRaw POSTs params to any report API endpoint once, without retries, and
-// returns vmedis' decrypted answer as raw JSON. It sets the parameters that
+// rawGetEndpoints are the endpoints vmedis only routes as GET: with POST it
+// answers "Halaman yang Anda tuju tidak ditemukan (ERR-RT404)". Their pages
+// call them with mutationOptions {method:"GET"}.
+var rawGetEndpoints = map[string]bool{
+	"lap-laba-rugi-v2/get-laba-rugi": true,
+}
+
+// RawTargetMethod is the method CallRaw asks the gateway to call endpoint
+// with: POST, except for rawGetEndpoints.
+func RawTargetMethod(endpoint string) string {
+	if rawGetEndpoints[endpoint] {
+		return http.MethodGet
+	}
+	return http.MethodPost
+}
+
+// CallRaw calls any report API endpoint with params once, without retries, and
+// returns vmedis' decrypted answer as raw JSON. The gateway is always POSTed
+// to, with params in the encrypted body; RawTargetMethod is the method it
+// calls the endpoint with. It sets the parameters that
 // identify the apotek and the user (IdentityParams) itself. Unlike callReport
 // it never logs the parameters or the answer, so it may carry any data.
 //
@@ -105,7 +124,7 @@ func (c *Client) CallRaw(ctx context.Context, endpoint string, params map[string
 	raw, err = gateway.callRaw(ctx, GatewayRequest{
 		TargetUrl:     endpoint,
 		TargetVersion: RawTargetVersion(endpoint),
-		TargetOptions: GatewayTargetOptions{Method: "POST"},
+		TargetOptions: GatewayTargetOptions{Method: RawTargetMethod(endpoint)},
 		Payload:       payload,
 		NoRetry:       true,
 	}, maxBytes)
