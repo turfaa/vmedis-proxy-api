@@ -112,6 +112,12 @@ type SoldDrug struct {
 	Drug        drug.Drug `json:"drug"`
 	Occurrences int       `json:"occurrences"`
 	TotalAmount float64   `json:"totalAmount"`
+	// ReturnOccurrences and ReturnAmount are the number and total of the
+	// drug's returned lines, of the returns made in the same time range,
+	// whenever it was sold. Nil when the range starts before the first date
+	// whose returns are copied.
+	ReturnOccurrences *int     `json:"returnOccurrences"`
+	ReturnAmount      *float64 `json:"returnAmount"`
 	// SaleLine is what the sale lines say about a drug that isn't in the
 	// drugs table, whose Drug is empty. Only set when asked for.
 	SaleLine *SoldDrugSaleLine `json:"saleLine,omitempty"`
@@ -134,6 +140,11 @@ type Statistics struct {
 	PulledAt      time.Time `json:"pulledAt"`
 	TotalSales    float64   `json:"totalSales"`
 	NumberOfSales int       `json:"numberOfSales"`
+	// TotalReturns and NumberOfReturns are the returns made on PulledAt's
+	// day: up to PulledAt in the history, all of them in the daily history.
+	// Nil before the first date whose returns are copied.
+	TotalReturns    *float64 `json:"totalReturns"`
+	NumberOfReturns *int     `json:"numberOfReturns"`
 }
 
 func (s Statistics) ToDBSaleStatistics() models.SaleStatistics {

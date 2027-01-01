@@ -81,22 +81,54 @@ func (s *Service) getSoldDrugsBetweenTime(ctx context.Context, from time.Time, t
 		}
 	}
 
+	// Returns made in the range, whenever the drug was sold: a drug only
+	// returned is listed too, with nothing sold.
+	var returnedNames map[string]string
+	if s.returnsCovered(from) {
+		returnStats, err := s.db.GetDrugReturnStatsBetweenTime(ctx, from, to)
+		if err != nil {
+			return nil, fmt.Errorf("get drug return stats between %s - %s: %w", from, to, err)
+		}
+
+		returned := make(map[string]drugReturnStats, len(returnStats))
+		returnedNames = make(map[string]string, len(returnStats))
+		for _, st := range returnStats {
+			returned[st.DrugCode] = st
+			returnedNames[st.DrugCode] = st.DrugName
+			if _, ok := soldDrugs[st.DrugCode]; !ok {
+				drugCodes = append(drugCodes, st.DrugCode)
+			}
+		}
+
+		for _, code := range drugCodes {
+			d := soldDrugs[code]
+			occurrences, amount := returned[code].Occurrences, returned[code].TotalAmount
+			d.ReturnOccurrences, d.ReturnAmount = &occurrences, &amount
+			soldDrugs[code] = d
+		}
+	}
+
 	drugs, err := s.drugsGetter.GetDrugsByVmedisCodes(ctx, drugCodes)
 	if err != nil {
 		return nil, fmt.Errorf("get drugs by vmedis codes: %w", err)
 	}
 
 	for _, d := range drugs {
-		soldDrugs[d.VmedisCode] = SoldDrug{
-			Drug:        d,
-			Occurrences: soldDrugs[d.VmedisCode].Occurrences,
-			TotalAmount: soldDrugs[d.VmedisCode].TotalAmount,
-		}
+		soldDrug := soldDrugs[d.VmedisCode]
+		soldDrug.Drug = d
+		soldDrugs[d.VmedisCode] = soldDrug
 	}
 
 	if withSaleLines {
 		if err := s.addSaleLines(ctx, from, to, soldDrugs); err != nil {
 			return nil, err
+		}
+
+		// A drug only returned has no sale line in the range to name it.
+		for code, d := range soldDrugs {
+			if d.SaleLine != nil && len(d.SaleLine.DrugNames) == 0 && returnedNames[code] != "" {
+				d.SaleLine.DrugNames = []string{returnedNames[code]}
+			}
 		}
 	}
 

@@ -228,8 +228,9 @@ func returnRowsTable(rows []ReturnRow, sales map[int]models.Sale, totals returnT
 	}
 }
 
-// returnItemsTable is the table of a return's lines. Their total doesn't
-// include the sale line's tuslah and embalase: Vmedis doesn't give them back.
+// returnItemsTable is the table of a return's lines, every value as vmedis'
+// return report has it. A line's tuslah and embalase can differ from its
+// sale's, and its total is vmedis' own.
 func returnItemsTable(units []models.SaleReturnUnit) cui.Table {
 	rows := make([]cui.Row, len(units))
 	for i, unit := range units {
@@ -253,17 +254,18 @@ func returnItemsTable(units []models.SaleReturnUnit) cui.Table {
 				drug.Stock{Quantity: unit.Amount, Unit: unit.Unit}.String(),
 				money.FormatRupiah(unit.UnitPrice),
 				money.FormatRupiah(unit.Discount),
+				money.FormatRupiah(unit.Tuslah + unit.Embalase),
 				money.FormatRupiah(unit.Total),
 			},
 		}
 	}
 
 	return cui.Table{
-		Header: []string{"Obat", "Batch", "Tgl. Expired", "Kategori Harga", "Jumlah", "Harga Satuan", "Potongan", "Total"},
+		Header: []string{"Obat", "Batch", "Tgl. Expired", "Kategori Harga", "Jumlah", "Harga Satuan", "Potongan", "Tuslah + Embalase", "Total"},
 		Rows:   rows,
 		Align: []cui.Alignment{
 			cui.AlignLeft, cui.AlignLeft, cui.AlignLeft, cui.AlignLeft,
-			cui.AlignRight, cui.AlignRight, cui.AlignRight, cui.AlignRight,
+			cui.AlignRight, cui.AlignRight, cui.AlignRight, cui.AlignRight, cui.AlignRight,
 		},
 	}
 }

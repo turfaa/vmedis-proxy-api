@@ -81,11 +81,17 @@ func (s *ApiHandler) GetSalesStatistics(c *gin.Context) {
 		return
 	}
 
+	daily := GenerateDailyHistory(stats)
+	if err := s.service.AddReturnsToStatistics(c.Request.Context(), stats, daily); err != nil {
+		gin2.RespondError(c, http.StatusInternalServerError, err)
+		return
+	}
+
 	c.JSON(
 		200,
 		StatisticsResponse{
 			History:      stats,
-			DailyHistory: GenerateDailyHistory(stats),
+			DailyHistory: daily,
 		},
 	)
 }

@@ -3436,6 +3436,18 @@ components:
         tuslah: {type: number}
         embalase: {type: number}
         total: {type: number}
+        returnedAmount:
+          type: number
+          nullable: true
+          description: |
+            How much of the line was returned so far, in its unit, over all
+            its returns. Null for a sale before the first date whose returns
+            are copied (2026-01-01). A returned line that matches no single
+            line of the sale isn't counted.
+        returnedTotal:
+          type: number
+          nullable: true
+          description: The returned lines' total (quantity × price − discount, as vmedis has them). Null when `returnedAmount` is.
 
     SaleLinesResponse:
       type: object
@@ -4003,7 +4015,19 @@ components:
           description: The number of sales that include this drug.
         totalAmount:
           type: number
-          description: The total amount sold.
+          description: The total amount sold, before returns.
+        returnOccurrences:
+          type: integer
+          nullable: true
+          description: |
+            The number of returned lines of this drug, in the returns made in
+            the same time range, whenever it was sold. A drug only returned in
+            the range is listed with 0 occurrences. Null when the range starts
+            before the first date whose returns are copied (2026-01-01).
+        returnAmount:
+          type: number
+          nullable: true
+          description: The total of those returned lines. Null when `returnOccurrences` is.
         saleLine:
           type: object
           description: |
@@ -4042,8 +4066,22 @@ components:
           format: date-time
         totalSales:
           type: number
+          description: Sales before returns, as vmedis reports them.
         numberOfSales:
           type: integer
+        totalReturns:
+          type: number
+          nullable: true
+          description: |
+            The total of the returns made on this point's day: up to
+            `pulledAt` in `history`, all of them in `dailyHistory`. A return
+            counts on the day it was made, whenever the sale was. Null before
+            the first date whose returns are copied (2026-01-01). Net sales
+            are `totalSales - totalReturns`.
+        numberOfReturns:
+          type: integer
+          nullable: true
+          description: The number of those returns. Null when `totalReturns` is.
 
     StatisticsSensorsResponse:
       type: object

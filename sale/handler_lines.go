@@ -48,6 +48,13 @@ type SaleLine struct {
 	Tuslah        float64   `json:"tuslah"`
 	Embalase      float64   `json:"embalase"`
 	Total         float64   `json:"total"`
+	// ReturnedAmount is how much of the line was returned so far, in its
+	// unit, and ReturnedTotal the returned lines' total (quantity × price −
+	// discount, as vmedis has them). Both are nil for a sale before the first
+	// date whose returns are copied. A returned line vmedis links to no
+	// single line of our copy of the sale isn't counted.
+	ReturnedAmount *float64 `json:"returnedAmount"`
+	ReturnedTotal  *float64 `json:"returnedTotal"`
 }
 
 // SaleLinesResponse is the response of the sale line lookup.
@@ -62,10 +69,32 @@ type SaleLinesSearchResponse struct {
 	Total int64      `json:"total"`
 }
 
-func toSaleLines(rows []saleLineRow) []SaleLine {
+// toSaleLines turns the rows into lines, with their returns when the sale
+// was made on or after returnsSince.
+func toSaleLines(rows []saleLineRow, returnsSince time.Time) []SaleLine {
 	lines := make([]SaleLine, len(rows))
 	for i, r := range rows {
-		lines[i] = SaleLine(r)
+		lines[i] = SaleLine{
+			InvoiceNumber: r.InvoiceNumber,
+			IDInSale:      r.IDInSale,
+			SoldAt:        r.SoldAt,
+			Salesman:      r.Salesman,
+			Cashier:       r.Cashier,
+			DrugCode:      r.DrugCode,
+			DrugName:      r.DrugName,
+			Batch:         r.Batch,
+			Amount:        r.Amount,
+			Unit:          r.Unit,
+			UnitPrice:     r.UnitPrice,
+			Discount:      r.Discount,
+			Tuslah:        r.Tuslah,
+			Embalase:      r.Embalase,
+			Total:         r.Total,
+		}
+		if !r.SoldAt.Before(returnsSince) {
+			returnedAmount, returnedTotal := r.ReturnedAmount, r.ReturnedTotal
+			lines[i].ReturnedAmount, lines[i].ReturnedTotal = &returnedAmount, &returnedTotal
+		}
 	}
 	return lines
 }
@@ -127,7 +156,7 @@ func (h *ApiHandler) SearchSaleLines(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, SaleLinesSearchResponse{Lines: toSaleLines(rows), Total: total})
+	c.JSON(http.StatusOK, SaleLinesSearchResponse{Lines: toSaleLines(rows, h.service.SaleReturnsSince()), Total: total})
 }
 
 // LookupSaleLines returns the sale lines named by the repeated `line` query
@@ -156,7 +185,7 @@ func (h *ApiHandler) LookupSaleLines(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, SaleLinesResponse{Lines: toSaleLines(rows)})
+	c.JSON(http.StatusOK, SaleLinesResponse{Lines: toSaleLines(rows, h.service.SaleReturnsSince())})
 }
 
 func parseSaleLineKey(value string) (SaleLineKey, error) {

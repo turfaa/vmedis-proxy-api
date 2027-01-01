@@ -61,8 +61,9 @@ type SaleReturnUnit struct {
 	UnitPrice     float64
 	PriceCategory string
 	Discount      float64
-	// Tuslah and Embalase are the returned sale line's; the return's Total
-	// doesn't include them (Total = Amount × UnitPrice − Discount).
+	// Tuslah and Embalase are as vmedis' return report has them, which can
+	// differ from the sale line's; Total is vmedis' own (Amount × UnitPrice −
+	// Discount).
 	Tuslah   float64
 	Embalase float64
 	Total    float64

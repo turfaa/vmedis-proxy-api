@@ -239,8 +239,8 @@ func TestGetSoldDrugsNotInDrugs(t *testing.T) {
 		t.Fatalf("without saleLineNames: got %d with %d rows, want 200 with 4", status, len(rows))
 	}
 	for _, row := range rows {
-		if len(row) != 3 {
-			t.Errorf("without saleLineNames the row has other fields: %v", row)
+		if _, ok := row["saleLine"]; ok {
+			t.Errorf("without saleLineNames the row has a saleLine: %v", row)
 		}
 	}
 

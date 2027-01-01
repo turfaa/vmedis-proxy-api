@@ -51,6 +51,10 @@ type saleLineRow struct {
 	Tuslah        float64
 	Embalase      float64
 	Total         float64
+	// ReturnedAmount and ReturnedTotal sum the returned lines linked to
+	// this line.
+	ReturnedAmount float64
+	ReturnedTotal  float64
 }
 
 const saleLineColumns = `sale_units.invoice_number AS invoice_number,
@@ -67,13 +71,30 @@ const saleLineColumns = `sale_units.invoice_number AS invoice_number,
 	sale_units.discount AS discount,
 	sale_units.tuslah AS tuslah,
 	sale_units.embalase AS embalase,
-	sale_units.total AS total`
+	sale_units.total AS total,
+	COALESCE(line_returns.returned_amount, 0) AS returned_amount,
+	COALESCE(line_returns.returned_total, 0) AS returned_total`
+
+// lineReturnsJoin sums, per sale line, the returned lines linked to it:
+// through the return's sale (pjid, our sales.vmedis_id) and the matched
+// line of our copy of the sale.
+const lineReturnsJoin = `LEFT JOIN (
+	SELECT sale_returns.sale_vmedis_id AS sale_vmedis_id,
+		sale_return_units.sale_id_in_sale AS sale_id_in_sale,
+		SUM(sale_return_units.amount) AS returned_amount,
+		SUM(sale_return_units.total) AS returned_total
+	FROM sale_return_units
+	JOIN sale_returns ON sale_returns.vmedis_id = sale_return_units.sale_return_vmedis_id AND sale_returns.deleted_at IS NULL
+	WHERE sale_return_units.deleted_at IS NULL AND sale_return_units.sale_id_in_sale IS NOT NULL
+	GROUP BY sale_returns.sale_vmedis_id, sale_return_units.sale_id_in_sale
+) AS line_returns ON line_returns.sale_vmedis_id = sales.vmedis_id AND line_returns.sale_id_in_sale = sale_units.id_in_sale`
 
 func (d *Database) saleLines(ctx context.Context) *gorm.DB {
 	return d.dbCtx(ctx).
 		Table("sale_units").
 		Select(saleLineColumns).
 		Joins("JOIN sales ON sales.invoice_number = sale_units.invoice_number AND sales.deleted_at IS NULL").
+		Joins(lineReturnsJoin).
 		Where("sale_units.deleted_at IS NULL")
 }
 
