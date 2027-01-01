@@ -118,6 +118,7 @@ func AutoMigrate(db *gorm.DB) error {
 		models.DebtPaymentSequence{},
 		models.DebtPaymentTransfer{},
 		models.DebtPaymentTransferInvoice{},
+		models.VmedisExplorerCall{},
 	}
 
 	for _, model := range availableModels {

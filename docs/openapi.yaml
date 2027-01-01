@@ -58,6 +58,8 @@ tags:
     description: Liveness of the server process.
   - name: Journal Entries
     description: Journal entries (jurnal keuangan) in Vmedis.
+  - name: Riset Vmedis
+    description: Look up Vmedis' v2 pages and call their endpoints, for research (apotek-mcp's explore_vmedis, call_vmedis and request_vmedis_call).
 
 security:
   - {}
@@ -1650,6 +1652,233 @@ paths:
         '502':
           $ref: '#/components/responses/JournalBadGateway'
 
+  /api/v1/vmedis/explorer/pages:
+    get:
+      operationId: listExplorerPages
+      tags: [Riset Vmedis]
+      summary: List Vmedis' v2 pages
+      description: |
+        The v2 pages Vmedis' menu links to (e.g. `/apt-hutang-obat-v2`), read
+        with the proxy's own Vmedis session and cached for a day. Requires the
+        `admin` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Part of a page's link or title, ignoring case. Every page when left out.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The pages found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplorerPagesResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /api/v1/vmedis/explorer/page:
+    get:
+      operationId: getExplorerPage
+      tags: [Riset Vmedis]
+      summary: Look up the endpoints a Vmedis v2 page calls
+      description: |
+        Opens a menu page with the proxy's Vmedis session to find its report
+        page (the `menu` parameter of the report app's sign-in address; the
+        token beside it is never read out), downloads the code files that
+        report page lists (only from `aulia.vmedis.com` and
+        `report.vmedis.com`, over HTTPS), and finds the gateway endpoints they
+        call. Each endpoint comes with its class, whether the proxy uses it,
+        and the code around its name, with any string of 24 characters or more
+        hidden. Cached for a day unless `refresh`. Requires the `admin` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: true
+          description: A menu link, e.g. `/apt-hutang-obat-v2`.
+          schema:
+            type: string
+        - name: refresh
+          in: query
+          description: '`true` to look it up again instead of using the cache.'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The page's endpoints, the page's own first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplorerPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /api/v1/vmedis/explorer/endpoint:
+    get:
+      operationId: getExplorerEndpoint
+      tags: [Riset Vmedis]
+      summary: Class a Vmedis gateway endpoint
+      description: |
+        Whether an endpoint may be read directly (`read`) or needs an admin's
+        approval (`needs_approval`), by the first matching rule of the Riset
+        Vmedis PRD: invalid names are refused; `backend-custom/*`,
+        `redisvmedis/*`, `log-user/*` and `*/renew-token` always need approval,
+        with a `warning`; then endpoints reviewed by hand; unknown endpoints
+        (found in no page looked up so far, not used by the proxy) need
+        approval; names with a word such as `create`, `hapus` or `kode` need
+        approval; names starting with `index`, `list`, `view`, `detail` or
+        `data`, or ending with `options`, are reads; anything else needs
+        approval. Requires the `admin` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: name
+          in: query
+          required: true
+          description: The endpoint, e.g. `hutang-obat/index`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The endpoint's class.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplorerEndpoint'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /api/v1/vmedis/explorer/read:
+    post:
+      operationId: readExplorerEndpoint
+      tags: [Riset Vmedis]
+      summary: Run a Vmedis endpoint that only reads
+      description: |
+        Runs an endpoint classed `read` once, without retries, and returns
+        Vmedis' answer with its **real values** (only the gateway key, the
+        apotek's `a` and `reg`, and fields holding tokens are hidden). The
+        server sets `a`, `login_a`, `reg`, `uid` and `login_uid`; params that
+        contain any of them, at any depth, are refused. `fields` describes
+        every field over every row received; `response` has every list cut to
+        `maxRows`, and the whole result is kept under 60,000 characters.
+        Neither the parameters nor the answer are logged or stored. At most 2
+        run at once per pod, and 30 a minute. Requires the `admin` role.
+      security:
+        - EmailAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExplorerReadRequest'
+      responses:
+        '200':
+          description: Vmedis' answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplorerReadResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: The endpoint isn't classed `read`, or the role isn't `admin`. Request its approval instead.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: Vmedis answered with more than 8 MB. Ask for less.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Vmedis refused the call; `error` is its own message, e.g. a missing parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many explorer calls are running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '504':
+          description: Vmedis didn't answer in 30 seconds.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/vmedis/explorer/approved-calls:
+    post:
+      operationId: runApprovedExplorerCall
+      tags: [Riset Vmedis]
+      summary: Run a Vmedis call an admin approved
+      description: |
+        Runs any valid endpoint once, with exactly the given parameters, no
+        retries and the configured Vmedis user (`vmedis_v2.uid`). apotek-mcp
+        calls it only after an admin approved that exact call; the proxy can't
+        check the approval itself. `Idempotency-Key` is the approval's ID: a
+        second request with it calls nothing and returns the first one's status
+        (`replayed`). Only the approval ID, endpoint, email and status are
+        stored. The server sets `a`, `login_a`, `reg`, `uid` and `login_uid`;
+        params that contain any of them are refused. Requires the `admin` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: The approval's ID.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExplorerApprovedRequest'
+      responses:
+        '200':
+          description: Vmedis confirmed the call (`succeeded`), or the approval was used before (`replayed`, with the first call's status).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplorerApprovedResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: "Vmedis refused the call (`failed`); `error` is its own message."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplorerApprovedResult'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '504':
+          description: "Vmedis didn't confirm the call (`unknown`): it may or may not have run. Check in Vmedis; it is never repeated automatically."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplorerApprovedResult'
   /api/v1/users/login:
     post:
       operationId: loginUser
@@ -3782,6 +4011,176 @@ components:
                   credit:
                     type: string
                     description: A decimal string.
+
+    ExplorerPagesResponse:
+      type: object
+      required: [pages]
+      properties:
+        pages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExplorerMenuPage'
+
+    ExplorerMenuPage:
+      type: object
+      required: [page, title]
+      properties:
+        page:
+          type: string
+          example: /apt-hutang-obat-v2
+        title:
+          type: string
+          description: The menu's title of the page.
+
+    ExplorerPage:
+      type: object
+      required: [page, title, appPath, fetchedAt, endpoints]
+      properties:
+        page:
+          type: string
+        title:
+          type: string
+        appPath:
+          type: string
+          description: The report app's page, e.g. `/aulia/dashboard/34/apt-hutang-obat/`.
+        fetchedAt:
+          type: string
+          format: date-time
+        endpoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExplorerPageEndpoint'
+
+    ExplorerPageEndpoint:
+      type: object
+      required: [endpoint, source, excerpt, class, reason, usedByProxy]
+      properties:
+        endpoint:
+          type: string
+          example: hutang-obat/index
+        source:
+          type: string
+          enum: [page, shared]
+          description: '`page`: the page''s own code calls it. `shared`: only the code every report page shares does (the menu, the audit log, tokens).'
+        excerpt:
+          type: string
+          description: The code around the endpoint's name, which usually builds the request.
+        class:
+          type: string
+          enum: [read, needs_approval]
+        reason:
+          type: string
+          description: The rule that decided the class.
+        warning:
+          type: string
+          description: Why a rule-2 endpoint is special.
+        usedByProxy:
+          type: boolean
+
+    ExplorerEndpoint:
+      type: object
+      required: [endpoint, class, reason, usedByProxy, pages]
+      properties:
+        endpoint:
+          type: string
+        class:
+          type: string
+          enum: [read, needs_approval]
+        reason:
+          type: string
+        warning:
+          type: string
+        usedByProxy:
+          type: boolean
+        pages:
+          type: array
+          description: The pages looked up so far whose code calls it.
+          items:
+            type: string
+
+    ExplorerReadRequest:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          example: hutang-obat/index
+        params:
+          type: object
+          additionalProperties: true
+          description: The call's parameters, without `a`, `login_a`, `reg`, `uid` or `login_uid`.
+        maxRows:
+          type: integer
+          description: Every list in `response` is cut to this many rows; 20 by default, 200 at most.
+        path:
+          type: string
+          description: Opens one part of the answer, e.g. `data[0].detail`.
+
+    ExplorerReadResult:
+      type: object
+      required: [endpoint, durationMs, rowsReceived, trimmed, fields, response]
+      properties:
+        endpoint:
+          type: string
+        durationMs:
+          type: integer
+        rowsReceived:
+          type: integer
+          description: The answer's rows before trimming (its length, or its longest list's).
+        trimmed:
+          type: boolean
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExplorerField'
+        response:
+          description: Vmedis' answer with real values, lists cut to `maxRows`. Null when too large to show.
+          nullable: true
+        note:
+          type: string
+
+    ExplorerField:
+      type: object
+      required: [path, types, seenIn, emptyIn]
+      properties:
+        path:
+          type: string
+          example: 'data[].hutoid'
+        types:
+          type: array
+          items:
+            type: string
+            enum: [string, number, boolean, null, object, array, unknown]
+        seenIn:
+          type: integer
+        emptyIn:
+          type: integer
+          description: How often it is null, an empty text, list or object.
+
+    ExplorerApprovedRequest:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          example: jurnal/delete
+        params:
+          type: object
+          additionalProperties: true
+
+    ExplorerApprovedResult:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [running, succeeded, failed, unknown]
+        response:
+          description: Vmedis' answer to a confirmed call, with tokens hidden.
+        error:
+          type: string
+        replayed:
+          type: boolean
 
     ErrorResponse:
       type: object

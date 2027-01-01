@@ -16,6 +16,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/auth"
 	"github.com/turfaa/vmedis-proxy-api/debtpayment"
 	"github.com/turfaa/vmedis-proxy-api/drug"
+	"github.com/turfaa/vmedis-proxy-api/explorer"
 	"github.com/turfaa/vmedis-proxy-api/journal"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
 	"github.com/turfaa/vmedis-proxy-api/procurement"
@@ -46,6 +47,7 @@ type Config struct {
 	PurchaseOrderHandler *purchaseorder.ApiHandler
 	JournalHandler       *journal.ApiHandler
 	DebtPaymentHandler   *debtpayment.ApiHandler
+	ExplorerHandler      *explorer.ApiHandler
 }
 
 // Run runs the proxy server.
@@ -74,6 +76,7 @@ func Run(config Config) {
 		config.PurchaseOrderHandler,
 		config.JournalHandler,
 		config.DebtPaymentHandler,
+		config.ExplorerHandler,
 	)
 
 	engine := apiServer.GinEngine()

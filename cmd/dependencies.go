@@ -22,6 +22,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/debtpayment"
 	"github.com/turfaa/vmedis-proxy-api/drug"
 	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
+	"github.com/turfaa/vmedis-proxy-api/explorer"
 	"github.com/turfaa/vmedis-proxy-api/journal"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/email2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
@@ -76,6 +77,8 @@ var (
 
 	journalService atomic.Pointer[journal.Service]
 	journalHandler atomic.Pointer[journal.ApiHandler]
+
+	explorerHandler atomic.Pointer[explorer.ApiHandler]
 )
 
 func getDatabase() *gorm.DB {
@@ -740,4 +743,24 @@ func markDumpSuccess(ctx context.Context, dump dumpstatus.Dump) {
 	if err := getDumpStatusStore().MarkSuccess(ctx, dump, time.Now()); err != nil {
 		telemetry.Printf(ctx, "Failed to record the %s dump success: %s", dump, err)
 	}
+}
+
+func getExplorerHandler() *explorer.ApiHandler {
+	if val := explorerHandler.Load(); val != nil {
+		return val
+	}
+
+	v2 := getVmedisV2Client()
+	newHandler := explorer.NewApiHandler(explorer.NewService(
+		explorer.NewLookup(getVmedisClient(), getRedisClient(), v2.SecretValues()),
+		v2,
+		getDatabase(),
+		v2.SecretValues(),
+	))
+
+	if !explorerHandler.CompareAndSwap(nil, newHandler) {
+		return explorerHandler.Load()
+	}
+
+	return newHandler
 }

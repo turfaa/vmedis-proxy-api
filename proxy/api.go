@@ -15,6 +15,7 @@ import (
 	"github.com/turfaa/vmedis-proxy-api/debtpayment"
 	"github.com/turfaa/vmedis-proxy-api/docs"
 	"github.com/turfaa/vmedis-proxy-api/drug"
+	"github.com/turfaa/vmedis-proxy-api/explorer"
 	"github.com/turfaa/vmedis-proxy-api/journal"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/gin2"
 	"github.com/turfaa/vmedis-proxy-api/pkg2/telemetry"
@@ -46,6 +47,7 @@ type ApiServer struct {
 	purchaseOrderHandler *purchaseorder.ApiHandler
 	debtPaymentHandler   *debtpayment.ApiHandler
 	journalHandler       *journal.ApiHandler
+	explorerHandler      *explorer.ApiHandler
 }
 
 // GinEngine returns the gin engine of the proxy api server.
@@ -309,6 +311,21 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 			s.journalHandler.Ledger,
 		)
 
+		// Riset Vmedis: look up vmedis' v2 pages and call their endpoints,
+		// for apotek-mcp's research tools. Admin only and never cached: the
+		// answers are live and may hold any data.
+		explorer := v1.Group(
+			"/vmedis/explorer",
+			auth.AllowedRoles(auth.RoleAdmin),
+		)
+		{
+			explorer.GET("/pages", s.explorerHandler.Pages)
+			explorer.GET("/page", s.explorerHandler.Page)
+			explorer.GET("/endpoint", s.explorerHandler.Endpoint)
+			explorer.POST("/read", s.explorerHandler.Read)
+			explorer.POST("/approved-calls", s.explorerHandler.ApprovedCall)
+		}
+
 		users := v1.Group("/users")
 		{
 			users.POST(
@@ -562,6 +579,7 @@ func NewApiServer(
 	purchaseOrderHandler *purchaseorder.ApiHandler,
 	journalHandler *journal.ApiHandler,
 	debtPaymentHandler *debtpayment.ApiHandler,
+	explorerHandler *explorer.ApiHandler,
 ) *ApiServer {
 	return &ApiServer{
 		db:          db,
@@ -580,6 +598,7 @@ func NewApiServer(
 		purchaseOrderHandler: purchaseOrderHandler,
 		journalHandler:       journalHandler,
 		debtPaymentHandler:   debtPaymentHandler,
+		explorerHandler:      explorerHandler,
 	}
 }
 

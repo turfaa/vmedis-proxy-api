@@ -1,0 +1,101 @@
+package vmedisv2
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/turfaa/vmedis-proxy-api/pkg2/retry"
+)
+
+func TestCallRaw_SetsIdentityAndSendsOnce(t *testing.T) {
+	crypt := NewCrypt(testKey)
+	var hits atomic.Int32
+	var payload map[string]any
+	var version string
+	gw := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		version, _ = crypt.DecryptFromURLEncodedToString(r.Header.Get("Target-Version"))
+		var body struct{ Params string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = crypt.Decrypt([]byte(body.Params), &payload)
+		_ = json.NewEncoder(w).Encode(map[string]string{"data": encryptForTest(t, map[string]any{"data": []int{1, 2}})})
+	})
+	gw.retryConfig = retry.Config{MaxRetries: 3, InitialBackoff: time.Millisecond}
+	c := New(gw, "app-1", "reg-1").WithUserID(9)
+
+	raw, err := c.CallRaw(context.Background(), "x/index", map[string]any{"q": "v"}, RawOptions{})
+	if err != nil {
+		t.Fatalf("CallRaw: %v", err)
+	}
+	if string(raw) != `{"data":[1,2]}` {
+		t.Errorf("raw = %s", raw)
+	}
+	if payload["a"] != "app-1" || payload["login_a"] != "app-1" || payload["reg"] != "reg-1" || payload["uid"] != float64(9) || payload["login_uid"] != float64(9) || payload["q"] != "v" {
+		t.Errorf("payload = %v", payload)
+	}
+	if version != "" && version != "apivi" {
+		t.Errorf("Target-Version = %q", version)
+	}
+
+	// A server error is never retried.
+	hits.Store(0)
+	gw2 := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	gw2.retryConfig = retry.Config{MaxRetries: 3, InitialBackoff: time.Millisecond}
+	if _, err := New(gw2, "a", "r").CallRaw(context.Background(), "x/index", nil, RawOptions{}); err == nil {
+		t.Fatal("no error")
+	}
+	if hits.Load() != 1 {
+		t.Errorf("sent %d times, want 1", hits.Load())
+	}
+}
+
+func TestCallRaw_Errors(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		check  func(error) bool
+	}{
+		{"refusal", 400, `{"error":{"message":"tgl wajib diisi"}}`, func(err error) bool {
+			var r *RejectedError
+			return errors.As(err, &r) && r.Message == "tgl wajib diisi"
+		}},
+		{"error in a 200", 200, `{"error":"data tidak ada"}`, func(err error) bool {
+			var r *RejectedError
+			return errors.As(err, &r)
+		}},
+		{"500 with a message", 500, `{"error":{"message":"Parameter 'x' wajib diisi."}}`, func(err error) bool {
+			var u *UnknownOutcomeError
+			return errors.As(err, &u) && strings.Contains(u.Message, "wajib")
+		}},
+		{"too large", 200, `{"data":"` + strings.Repeat("x", 200) + `"}`, func(err error) bool {
+			return errors.Is(err, ErrTooLarge)
+		}},
+	}
+	for _, tc := range cases {
+		gw := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		})
+		_, err := New(gw, "a", "r").CallRaw(context.Background(), "x/index", nil, RawOptions{MaxBytes: 100})
+		if !tc.check(err) {
+			t.Errorf("%s: err = %v", tc.name, err)
+		}
+	}
+}
+
+func TestRawTargetVersion(t *testing.T) {
+	if RawTargetVersion("penjualan-obat-v3/renew-token") != "api7" || RawTargetVersion("x/index") != "apivi" {
+		t.Fatal("wrong versions")
+	}
+}

@@ -41,6 +41,7 @@ var serveCmd = commandWithInit{
 					PurchaseOrderHandler: getPurchaseOrderHandler(),
 					JournalHandler:       getJournalHandler(),
 					DebtPaymentHandler:   getDebtPaymentHandler(),
+					ExplorerHandler:      getExplorerHandler(),
 				},
 			)
 		},
