@@ -2090,12 +2090,12 @@ paths:
         - name: sort
           in: query
           description: |
-            `total_asc` or `total_desc` sorts all matching invoices, not only
-            the page, by their total; equal totals are newest first. Omit for
-            newest first.
+            Sorts all matching invoices, not only the page: `time_asc` lists
+            the oldest first, `total_asc` or `total_desc` sorts by total, with
+            equal totals newest first. Omit for newest first.
           schema:
             type: string
-            enum: [total_asc, total_desc]
+            enum: [time_asc, total_asc, total_desc]
         - name: payment
           in: query
           description: Payment type, e.g. `TUNAI`. Repeat to select several; omit for all.

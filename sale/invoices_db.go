@@ -34,7 +34,9 @@ type InvoiceSort string
 
 const (
 	// InvoiceSortNewest lists the most recent sales first; it is the default.
-	InvoiceSortNewest    InvoiceSort = ""
+	InvoiceSortNewest InvoiceSort = ""
+	// InvoiceSortTimeAsc lists the oldest sales first.
+	InvoiceSortTimeAsc   InvoiceSort = "time_asc"
 	InvoiceSortTotalAsc  InvoiceSort = "total_asc"
 	InvoiceSortTotalDesc InvoiceSort = "total_desc"
 )
@@ -43,10 +45,10 @@ const (
 // default.
 func ParseInvoiceSort(raw string) (InvoiceSort, error) {
 	switch s := InvoiceSort(raw); s {
-	case InvoiceSortNewest, InvoiceSortTotalAsc, InvoiceSortTotalDesc:
+	case InvoiceSortNewest, InvoiceSortTimeAsc, InvoiceSortTotalAsc, InvoiceSortTotalDesc:
 		return s, nil
 	default:
-		return "", fmt.Errorf("sort must be %s or %s, got %q", InvoiceSortTotalAsc, InvoiceSortTotalDesc, raw)
+		return "", fmt.Errorf("sort must be %s, %s or %s, got %q", InvoiceSortTimeAsc, InvoiceSortTotalAsc, InvoiceSortTotalDesc, raw)
 	}
 }
 
@@ -56,6 +58,8 @@ func (s InvoiceSort) orderBy() string {
 	const newest = "sales.sold_at DESC, sales.id DESC"
 
 	switch s {
+	case InvoiceSortTimeAsc:
+		return "sales.sold_at ASC, sales.id ASC"
 	case InvoiceSortTotalAsc:
 		return "sales.total ASC, " + newest
 	case InvoiceSortTotalDesc:

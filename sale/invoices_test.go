@@ -250,7 +250,8 @@ func TestGetSaleInvoicesPagination(t *testing.T) {
 }
 
 // TestGetSaleInvoicesSort checks that the whole list, not only a page, can be
-// sorted by total either way, with the newest first among equal totals.
+// sorted by time and by total either way, with the newest first among equal
+// totals.
 func TestGetSaleInvoicesSort(t *testing.T) {
 	sales := append(invoiceFixtures(),
 		invoiceSale("PJ6", "2026-12-09 18:00", "TUNAI", "20261209-SIANG-citra", "citra", "", "", "", 35_000))
@@ -266,6 +267,8 @@ func TestGetSaleInvoicesSort(t *testing.T) {
 		{"&sort=total_desc&pageSize=3", []string{"PJ4", "PJ3", "PJ6"}},
 		{"&sort=total_desc&pageSize=3&page=2", []string{"PJ2", "PJ1"}},
 		{"&sort=total_asc&payment=TUNAI", []string{"PJ1", "PJ6", "PJ3"}},
+		{"&sort=time_asc", []string{"PJ1", "PJ2", "PJ3", "PJ4", "PJ6"}},
+		{"&sort=time_asc&pageSize=3&page=2", []string{"PJ4", "PJ6"}},
 	}
 	for _, tt := range tests {
 		assertStrings(t, "invoices"+tt.query, invoiceNumbers(getInvoiceList(t, router, tt.query)), tt.want)
