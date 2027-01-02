@@ -448,6 +448,49 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/sales/net-daily:
+    get:
+      operationId: getNetDailySales
+      tags: [Sales]
+      summary: Get the net sales per day
+      description: |
+        Sales minus returns of every date from `from` to `until`, at most 366
+        days, summed from the stored sales and returns, so they equal
+        Penjualan Bersih of the sale list. A return counts on the day it was
+        made. Also tells how fresh the data is and which dates are final.
+        Used by the sales targets in apotek-hris. Never cached. Requires the
+        `admin` role.
+      security:
+        - EmailAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First date. Returns are only known since 2026-01-01; an earlier date is refused.
+          schema:
+            type: string
+            format: date
+        - name: until
+          in: query
+          required: true
+          description: Last date, included.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The net sales per day, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetDailyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/sales/statistics/sensors:
     get:
       operationId: getSalesStatisticsSensors
@@ -4545,6 +4588,51 @@ components:
               description: The different names the sale lines have for the code. Empty when they have none.
               items:
                 type: string
+
+    NetDailyResponse:
+      type: object
+      required: [days, salesUpdatedAt, returnsUpdatedAt, finalThrough]
+      properties:
+        days:
+          type: array
+          description: Every date of the period, oldest first, days without sales included.
+          items:
+            $ref: '#/components/schemas/NetDay'
+        salesUpdatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the sales were last copied from Vmedis; null when not recorded.
+        returnsUpdatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the sale returns were last copied from Vmedis; null when not recorded.
+        finalThrough:
+          type: string
+          format: date
+          nullable: true
+          description: |
+            The last date whose sales and returns are final, set by `sales
+            finalize`. The pharmacy's last day of a month is final from about
+            21:45 that evening. Null when no date is.
+
+    NetDay:
+      type: object
+      required: [date, sales, returns, net]
+      properties:
+        date:
+          type: string
+          format: date
+        sales:
+          type: number
+          description: Total of the sales made on the date, before returns.
+        returns:
+          type: number
+          description: Total of the returns made on the date.
+        net:
+          type: number
+          description: Sales minus returns; negative when more was returned than sold.
 
     StatisticsResponse:
       type: object

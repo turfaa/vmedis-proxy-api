@@ -38,6 +38,11 @@ stock_opname_start_date: "2024-03-07"
 sale_returns:
   since: "2026-01-01"
 
+# From what time (HH:MM) a run of "sales finalize" counts its own day as final.
+# The pharmacy closes at 21:00. Defaults to 21:30.
+sales:
+  day_final_after: "21:30"
+
 consumer_concurrency: 10
 # The pharmacy details printed on purchase orders (surat pesanan). Purchase
 # orders are disabled (their endpoints respond with 503) while all of these

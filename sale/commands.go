@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
 	vmedisv2 "github.com/turfaa/vmedis-proxy-api/vmedis/v2"
 )
 
@@ -57,6 +58,27 @@ func ReconcileSalesBetweenDatesWithVmedis(
 
 	if err := service.ReconcileSalesBetweenDatesWithVmedis(ctx, startDate, endDate); err != nil {
 		log.Fatalf("ReconcileSalesBetweenDatesWithVmedis: %s", err)
+	}
+}
+
+// FinalizeSales copies the sales and returns of the dates and records them as
+// final (see Service.FinalizeSales).
+func FinalizeSales(
+	ctx context.Context,
+	startDate time.Time,
+	endDate time.Time,
+	startedAt time.Time,
+	dayFinalAfter time.Duration,
+	db *gorm.DB,
+	vmedisClient *vmedisv2.Client,
+	drugsGetter DrugsGetter,
+	drugQueue DrugRefreshQueue,
+	lastDumps *dumpstatus.Store,
+) {
+	service := NewService(db, vmedisClient, drugsGetter, drugQueue).WithLastDumps(lastDumps)
+
+	if err := service.FinalizeSales(ctx, startDate, endDate, startedAt, dayFinalAfter); err != nil {
+		log.Fatalf("FinalizeSales: %s", err)
 	}
 }
 

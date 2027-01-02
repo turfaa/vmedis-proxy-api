@@ -28,6 +28,8 @@ type Service struct {
 	lastDumps *dumpstatus.Store
 	// dumpSales replaces the Vmedis dump of dumpSalesOnRequest in tests.
 	dumpSales func(ctx context.Context, from time.Time, until time.Time) error
+	// getSales replaces the Vmedis client's in tests, for FinalizeSales.
+	getSales func(ctx context.Context, from time.Time, until time.Time) ([]vmedisv2.Sale, error)
 	// getSaleReturns replaces the Vmedis client's in tests.
 	getSaleReturns func(ctx context.Context, from time.Time, until time.Time) ([]vmedisv2.SaleReturn, vmedisv2.SaleReturnsCount, error)
 	// saleReturnsSince is the first date whose returns are in the DB; zero

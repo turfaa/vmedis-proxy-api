@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"time"
+
 	"github.com/spf13/cobra"
 
 	"github.com/turfaa/vmedis-proxy-api/dumpstatus"
@@ -85,6 +87,44 @@ var salesCommands = []commandWithInit{
 		},
 		init: func(cmd *cobra.Command) {
 			registerDateRangeFlags(cmd, 0)
+		},
+	},
+	{
+		command: &cobra.Command{
+			Use:   "finalize",
+			Short: "Copy the sales and returns of the dates, delete those Vmedis no longer has, and record the dates as final",
+			Long: `Copy the sales and returns of the dates from Vmedis, delete those it no longer
+has, and record the dates as final, which the sales targets' salary bonus waits
+for. Today is final only in a run started at or after sales.day_final_after.
+
+The dates must join on to those already final. To repair a gap, give the first
+missing date as --start-date.`,
+			Run: func(cmd *cobra.Command, args []string) {
+				startedAt := time.Now()
+				startTime, endTime := getDateRangeFromFlags(cmd)
+
+				sale.FinalizeSales(
+					cmd.Context(),
+					startTime,
+					endTime,
+					startedAt,
+					getSalesDayFinalAfter(),
+					getDatabase(),
+					getVmedisV2Client(),
+					getDrugService(),
+					getDrugRefreshQueue(),
+					getDumpStatusStore(),
+				)
+
+				// A repair of past dates says nothing of today's sales.
+				if !endTime.Before(time2.BeginningOfToday()) {
+					markDumpSuccess(cmd.Context(), dumpstatus.Sales)
+					markDumpSuccess(cmd.Context(), dumpstatus.SaleReturns)
+				}
+			},
+		},
+		init: func(cmd *cobra.Command) {
+			registerDateRangeFlags(cmd, 7)
 		},
 	},
 	{

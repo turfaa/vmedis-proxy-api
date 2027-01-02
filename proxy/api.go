@@ -117,6 +117,14 @@ func (s *ApiServer) SetupRoute(router *gin.RouterGroup) {
 				s.saleHandler.GetSalesStatistics,
 			)
 
+			// Net sales per day, for the sales targets in apotek-hris. Never
+			// cached: a salary bonus is paid from it.
+			sales.GET(
+				"/net-daily",
+				auth.AllowedRoles(auth.RoleAdmin),
+				s.saleHandler.GetNetDaily,
+			)
+
 			// Sale lines and accounts, for the ED sales bonus in apotek-hris.
 			// Never cached: a line sold a minute ago must be searchable.
 			saleLines := sales.Group("", auth.AllowedRoles(auth.RoleAdmin, auth.RoleStaff))

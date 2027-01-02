@@ -733,6 +733,23 @@ func getSaleReturnsSince() time.Time {
 	return since
 }
 
+// getSalesDayFinalAfter is the time of day from which a run of sales finalize
+// can finalize its own day (config sales.day_final_after, HH:MM;
+// sale.DefaultDayFinalAfter when not set).
+func getSalesDayFinalAfter() time.Duration {
+	value := viper.GetString("sales.day_final_after")
+	if value == "" {
+		return sale.DefaultDayFinalAfter
+	}
+
+	at, err := time.Parse("15:04", value)
+	if err != nil {
+		log.Fatalf("invalid sales.day_final_after %q: %s", value, err)
+	}
+
+	return time.Duration(at.Hour())*time.Hour + time.Duration(at.Minute())*time.Minute
+}
+
 func getDumpStatusStore() *dumpstatus.Store {
 	return dumpstatus.NewStore(getRedisClient())
 }
